@@ -7,7 +7,10 @@ import {readFileSync} from 'node:fs';
 import {readDownload,readDownloadBytes} from './helpers/download.js';
 import {readWorkbook} from './helpers/xlsx.js';
 
-const payloads=JSON.parse(readFileSync(new URL('../tests/fixtures/catalog_issuer_payloads.json',import.meta.url),'utf8'));
+const recorded=name=>JSON.parse(readFileSync(new URL(`../tests/fixtures/${name}.json`,import.meta.url),'utf8'));
+const payloads=recorded('catalog_issuer_payloads');
+// The made-up companies of the same test stand beside the real ones.
+for(const [what,answers] of Object.entries(recorded('catalog_made_up_payloads')))for(const ccy in answers)Object.assign(payloads[what][ccy],answers[ccy]);
 const {DICT}=await import('../frontend/src/features/catalog/issuer/i18n-dict.js');
 const companies=[
   {ticker:'ABKZ',company_name:'Акционерное общество «Алмалыкский керамический завод»',sector:'manufacturing',nsbu_count:24,total_count:24},
@@ -19,7 +22,9 @@ const companies=[
   // An insurer files its own forms; the page reads them as forms 1 and 2.
   {ticker:'UZAS',company_name:'"O‘zbekinvest" eksport-import sug‘urta kompaniyasi AJ',sector:'finance',nsbu_count:30,total_count:30},
 ];
-const sectorOf=t=>companies.find(c=>c.ticker===t).sector;
+// Made-up companies of tests/test_catalog_issuer_payloads.py; the list of the page holds one only where a test opens it.
+const madeUp=[{ticker:'TSTA',company_name:'Test Enterprise',sector:'manufacturing',nsbu_count:24,total_count:24},{ticker:'LSTA',company_name:'Test Leasing',sector:'finance',nsbu_count:24,total_count:24}];
+const sectorOf=t=>[...companies,...madeUp].find(c=>c.ticker===t).sector;
 
 // What a reader is sent of a page: the server's issuer_view.for_reader (tests/test_reader_status.py).
 const SHOWN_WHY=new Set(['balance_not_shown','balance_filings_differ','balance_filing_unsound']);
@@ -37,8 +42,8 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
     calls[p]=(calls[p]||0)+1;
     if(p==='/api/site/switches')return json({valuation:true,metrics:'new',warnings,catalog:'open'});
     if(p==='/api/auth/me')return json({user:{id:1,is_admin:admin,email:'admin@example.test'}});
-    if(p==='/api/catalog/companies')return json({ok:true,companies});
-    if(p.startsWith('/api/catalog/index/')){const t=p.split('/').at(-1);return json({ok:true,ticker:t,company_name:companies.find(c=>c.ticker===t)?.company_name,sector:sectorOf(t),
+    if(p==='/api/catalog/companies')return json({ok:true,companies:[...companies,...madeUp.filter(c=>c.ticker===ticker)]});
+    if(p.startsWith('/api/catalog/index/')){const t=p.split('/').at(-1);return json({ok:true,ticker:t,company_name:[...companies,...madeUp].find(c=>c.ticker===t)?.company_name,sector:sectorOf(t),
       availability:{NSBU:{annual:[2025,2024,2023].map(year=>({year,quarter:0,published_at:`${year+1}-04-12`,excel_url:'https://openinfo.uz/reports/fixture.xlsx'})),quarter:[{year:2026,quarter:3,published_at:'2026-10-28',excel_url:'https://openinfo.uz/reports/q3.xlsx'}]},...(msfo&&{MSFO:msfo})}});}
     const issuer=/^\/api\/catalog\/issuer\/([^/]+)\/(view|compare|quarters|dividends)$/.exec(p);
     if(issuer){
@@ -661,7 +666,7 @@ for(const [language,i] of [['uz',0],['en',1]])
     await expect(issuer).not.toContainText('Выручка');
   });
 
-for(const ticker of ['ABKZ','HMKB'])
+for(const ticker of ['ABKZ','HMKB','UZAS','TSTA','LSTA'])
   test(`no Russian is left on any tab of ${ticker} in English`,async({page})=>{
     await setup(page,{language:'en',ticker});
     const issuer=page.getByTestId('issuer-page');
@@ -802,9 +807,9 @@ for(const width of [1440,390])test(`EBITDA of peers covers the twelve months of 
     await expect(heads.filter({hasText:/^EBITDA$/})).toHaveAttribute('title',/за 12 месяцев/);
     const cell=(name,i)=>table.locator('tbody tr').filter({hasText:name}).locator('td').nth(i);
     const own=table.locator('tr.me td');
-    await expect(own.nth(4)).toHaveText('20,1');await expect(own.nth(8)).toHaveText('12,71');
-    await expect(cell('CBSK',4)).toHaveText('64,7за 2025 год');await expect(cell('CBSK',8)).toHaveText('68,03за 2025 год');
-    await expect(cell('CBSK',4)).toHaveAttribute('title',/за 2025 год.*медиан/);
+    await expect(own.nth(2)).toHaveText('20,1');await expect(own.nth(6)).toHaveText('12,71');
+    await expect(cell('CBSK',2)).toHaveText('64,7за 2025 год');await expect(cell('CBSK',6)).toHaveText('68,03за 2025 год');
+    await expect(cell('CBSK',2)).toHaveAttribute('title',/за 2025 год.*медиан/);
     const note=issuer.locator('.smallnote').filter({hasText:'EBITDA посчитана'});
     await expect(note).toContainText('показана цифра за 2025 год');
     await table.locator('tr',{hasText:'CBSK'}).scrollIntoViewIfNeeded();
@@ -813,62 +818,48 @@ for(const width of [1440,390])test(`EBITDA of peers covers the twelve months of 
     if(width<700)return;
     const {values}=await downloaded(page,()=>issuer.getByRole('button',{name:'Скачать Excel'}).click());
     const h=headAt(values,'Компания'),row=t=>values.slice(h+1).find(r=>r[1]===t);
-    expect([values[h][5],values[h][9]]).toEqual(['EBITDA','EBITDA-маржа, %']);
-    expect([row('ABKZ')[5],row('CBSK')[5],row('CBSK')[9]]).toEqual([20.1,'64,7 · за 2025 год','68.03 · за 2025 год']);
+    expect([values[h][3],values[h][7]]).toEqual(['EBITDA','EBITDA-маржа, %']);
+    expect([row('ABKZ')[3],row('CBSK')[3],row('CBSK')[7]]).toEqual([20.1,'64,7 · за 2025 год','68.03 · за 2025 год']);
     expect(values.at(-1)[0]).toContain('«за 2025 год»');
     // A whole year is compared as before: its own figures, nothing named under them.
     await issuer.getByRole('group',{name:'Год'}).getByRole('button',{name:'2025',exact:true}).click();
-    await expect(own.nth(4)).toHaveText('18,4');await expect(cell('CBSK',4)).toHaveText('64,7');
+    await expect(own.nth(2)).toHaveText('18,4');await expect(cell('CBSK',2)).toHaveText('64,7');
     await expect(heads.filter({hasText:/^Рост выручки, %$/})).toHaveCount(1);
     await expect(note).toContainText('стоит «—»');
   }finally{payloads.compare.UZS.ABKZ=whole;}
 });
 
-// UZTL, December 2026: the table gave «Валовая маржа, %» and «Опер. маржа, %» and neither amount.
-for(const width of [1440,390])test(`peers show gross and operating profit as amounts beside their margins (${width}px)`,async({page},testInfo)=>{
+// The table held two amounts beside their own margins and «E/P» beside P/E; the coefficients took their room.
+for(const width of [1440,390])test(`peers show an operating loss and a missing line by the margins alone (${width}px)`,async({page},testInfo)=>{
   const whole=payloads.compare.UZS.ABKZ,laid=structuredClone(whole);
   // The filings of the fixture hold neither case: a form without a gross profit, and an operating loss.
-  Object.assign(laid.years[5].at.CBSK,{gp:null,gm:null,op:-1500,om:-1.58});
+  Object.assign(laid.years[5].at.CBSK,{gm:null,om:-1.58});
   payloads.compare.UZS.ABKZ=laid;
   try{
     await setup(page,{ticker:'ABKZ',func:'RV',width});
     const issuer=page.getByTestId('issuer-page'),table=issuer.locator('table.rvt'),heads=table.locator('thead th'),own=table.locator('tr.me td');
-    await expect(heads).toHaveText([/^Компания$/,/^Выручка/,/^Валовая прибыль$/,/^Операционная прибыль$/,/^EBITDA$/,/^Чистая прибыль$/,/^Валовая маржа, %$/,/^Опер\. маржа, %$/,/^EBITDA-маржа, %$/,/^Чистая маржа, %$/,/^Рост выручки, %/,/^Капитал$/,/^Активы$/]);
-    // Nine months of 2026: the sums of the twelve months the margins are struck on (15,62% and 6,72% of 158 bn).
-    await expect(own.nth(1)).toHaveText('158');await expect(own.nth(2)).toHaveText('24,7');await expect(own.nth(3)).toHaveText('10,6');
-    await expect(own.nth(6)).toHaveText('15,62');await expect(own.nth(7)).toHaveText('6,72');
-    for(const i of [2,3])await expect(heads.nth(i)).toHaveAttribute('title',/за 12 месяцев/);
+    await expect(heads).toHaveText([/^Компания$/,/^Выручка/,/^EBITDA$/,/^Чистая прибыль$/,/^Валовая маржа, %$/,/^Опер\. маржа, %$/,/^EBITDA-маржа, %$/,/^Чистая маржа, %$/,/^Рост выручки, %/,/^Капитал$/,/^Активы$/]);
+    // Nine months of 2026: the sums and margins of the twelve months.
+    await expect(own.nth(1)).toHaveText('158');await expect(own.nth(4)).toHaveText('15,62');await expect(own.nth(5)).toHaveText('6,72');
     await table.scrollIntoViewIfNeeded();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'the page itself does not scroll sideways').toBe(true);
     if(width<700){
       expect(await issuer.locator('.tbl').filter({has:page.locator('table.rvt')}).evaluate(box=>{box.scrollLeft=box.scrollWidth;return box.scrollLeft>0;}),'the table scrolls in its own box').toBe(true);
-      await testInfo.attach('peers-amounts',{body:await page.screenshot(),contentType:'image/png'});
       return;
     }
     const press=(group,name)=>issuer.getByRole('group',{name:group}).getByRole('button',{name,exact:true}).click();
     await press('Год','2025');
-    await expect(own.nth(2)).toHaveText('28,4');await expect(own.nth(3)).toHaveText('12,6');
-    for(const i of [2,3])await expect(heads.nth(i)).toHaveAttribute('title',/за год/);
     const other=table.locator('tbody tr').filter({hasText:'CBSK'}).locator('td');
-    await expect(other.nth(2)).toHaveText('—');await expect(other.nth(2)).toHaveAttribute('title',/нет нужных строк/);
-    await expect(other.nth(3)).toHaveText('−1,5');await expect(other.nth(3)).toHaveClass('neg');
-    await testInfo.attach('peers-amounts',{body:await page.screenshot(),contentType:'image/png'});
-    await press('Суммы','млн сум');
-    await expect(own.nth(2)).toHaveText(/^28\s355$/);await expect(own.nth(3)).toHaveText(/^12\s615$/);
+    await expect(other.nth(4)).toHaveText('—');await expect(other.nth(4)).toHaveAttribute('title',/нет нужных строк/);
+    await expect(other.nth(5)).toHaveText('−1,58');await expect(other.nth(5)).toHaveClass('neg');
     const {values}=await downloaded(page,()=>issuer.getByRole('button',{name:'Скачать Excel'}).click());
     const h=headAt(values,'Компания'),row=t=>values.slice(h+1).find(r=>r[1]===t);
-    expect(values[h].slice(2,6)).toEqual(['Выручка','Валовая прибыль','Операционная прибыль','EBITDA']);
-    expect(row('ABKZ').slice(3,5)).toEqual([28355.21,12615.413]);
-    expect(row('CBSK').slice(3,5)).toEqual([null,-1500]);
-    for(const i of [2,3]){
-      const sort=heads.nth(i).getByRole('button');
-      await sort.click();await expect(heads.nth(i)).toHaveAttribute('aria-sort','descending');
-      await sort.click();await expect(heads.nth(i)).toHaveAttribute('aria-sort','ascending');
-    }
-    await press('Валюта','USD');
-    const usd=payloads.compare.USD.ABKZ.years[5].at.ABKZ;
-    await press('Суммы','млн $');
-    await expect(own.nth(2)).toHaveText(usd.gp.toFixed(2).replace('.',','));await expect(own.nth(3)).toHaveText(String(Number(usd.op.toFixed(2))).replace('.',','));
+    expect(values[h].slice(2,5)).toEqual(['Выручка','EBITDA','Чистая прибыль']);
+    expect(row('CBSK').slice(5,7)).toEqual([null,-1.58]);
+    const sort=heads.nth(5).getByRole('button');
+    await sort.click();await expect(heads.nth(5)).toHaveAttribute('aria-sort','descending');
+    await sort.click();await expect(heads.nth(5)).toHaveAttribute('aria-sort','ascending');
+    await testInfo.attach('peers-margins',{body:await page.screenshot(),contentType:'image/png'});
   }finally{payloads.compare.UZS.ABKZ=whole;}
 });
 
@@ -1632,3 +1623,115 @@ test('the ratios table shows the last sound year with its note and ranks nothing
   await expect(row).toContainText('⚠ за 2025 год');
   await expect(row.getByRole('button',{name:/за 2025 год: 30/})).toBeVisible();
 });
+
+// The coefficients of each type of company (server/catalog/coefficients.py).
+const ratioRow=(page,name)=>page.locator('table.mx tbody tr').filter({has:page.locator('td:first-child',{hasText:name})}).first();
+const tr=(ru,language)=>language==='ru'?ru:DICT[ru][language==='uz'?0:1];
+const local=(text,language)=>language==='en'?text.replace(/\s/g,',').replace(/,(\d{1,2})(?!\d)/g,'.$1'):text;
+for(const [ticker,language,width,theme,rows,absent] of [
+  ['TSTA','ru',1440,'dark',{'Рост прибыли':'17,6','ROIC':'16,3','Текущая ликвидность':'1,25','Быстрая ликвидность':'0,80','Абсолютная ликвидность':'0,20','Кредиты к капиталу':'0,55','Чистый долг к EBITDA':'1,28','Накопленная прибыль в капитале':'60'},['Лизинговый портфель','Комбинированный коэффициент']],
+  ['TSTA','uz',390,'light',{'Рост прибыли':'17,6','Быстрая ликвидность':'0,80','Чистый долг к EBITDA':'1,28'},['Лизинговый портфель']],
+  ['LSTA','ru',390,'dark',{'Рост портфеля':'18,2','Доходность портфеля':'17,6','Стоимость кредитов':'13,6','Чистая лизинговая маржа':'8,1','Портфель к кредитам':'1,44'},['Валовая маржа','Опер. маржа','Текущая ликвидность']],
+  ['LSTA','en',1440,'light',{'Рост портфеля':'18,2','Доходность портфеля':'17,6'},['Валовая маржа']],
+])test(`«Коэффициенты» hold the coefficients of the type of company (${ticker}, ${language}, ${width}px)`,async({page},testInfo)=>{
+  await setup(page,{ticker,language,width,theme,func:'RAT'});
+  const table=page.locator('table.mx');
+  await expect(table).toBeVisible();
+  for(const [ru,figure] of Object.entries(rows)){
+    const cell=ratioRow(page,tr(ru,language)).locator('td.c').last();
+    await expect(cell,ru).toContainText(local(figure,language));
+    expect(await cell.locator('button').getAttribute('aria-label'),`${ru} names its period`).toMatch(/20(25|26)/);
+  }
+  for(const ru of absent)await expect(table.locator('td:first-child').getByText(tr(ru,language),{exact:true})).toHaveCount(0);
+  // A tap says what the figure is made of, beside it and under the table.
+  const first=ratioRow(page,tr(Object.keys(rows).at(-1),language)).locator('td.c button').last();
+  await first.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));
+  await first.click();
+  await expect(page.getByRole('tooltip')).toContainText('÷');
+  await expect(page.getByTestId('why-card')).toContainText('÷');
+  // Every cell with a figure is drawn whole in its own column.
+  const spills=await table.locator('td.c').evaluateAll(cells=>cells.filter(c=>{const b=c.getBoundingClientRect();return [...c.querySelectorAll('button,small')].some(x=>{const r=x.getBoundingClientRect();return r.right>b.right+1.5||r.left<b.left-1.5||x.scrollWidth>x.clientWidth+1&&x.tagName==='BUTTON';});}).map(c=>c.innerText));
+  expect(spills).toEqual([]);
+  await noSideways(page);
+  await page.locator('.card.box').filter({has:table}).screenshot({path:testInfo.outputPath(`coefficients-${ticker}-${language}-${width}.png`)});
+});
+
+test('a coefficient struck over years names their number, one of today stands beside the latest period only',async({page})=>{
+  await setup(page,{ticker:'TSTA',func:'RAT'});
+  await expect(ratioRow(page,'Рост доходов за 5 лет').locator('td.c').last()).toHaveText(/18.*за 5 лет/);
+  await expect(ratioRow(page,'Рост доходов за 5 лет').locator('td.c').nth(1)).toHaveText('—');
+  await expect(ratioRow(page,'P/S').locator('td.pp')).toContainText('0,90×');
+  await expect(ratioRow(page,'EV/EBITDA').locator('td.pp')).toContainText('6,97×');
+  await expect(ratioRow(page,'Прибыль на акцию').locator('td.pp')).toContainText('68');
+  await expect(ratioRow(page,'Капитал на акцию').locator('td.md')).toHaveText('—');
+  await expect(ratioRow(page,'Доля прибыли на дивиденды').locator('td.pp')).toContainText('29,4%');
+});
+
+test('an insurer: its combined ratio, and a line the report lacks is named instead of a figure',async({page},testInfo)=>{
+  await setup(page,{ticker:'UZAS',func:'RAT',query:'&y=2025'});
+  // 54,9 bn of cost and 143,6 bn of expenses on 183,6 bn of net revenue: both are filed with a minus.
+  await expect(ratioRow(page,'Комбинированный коэффициент').locator('td.c.last')).toHaveText(/^108/);
+  await expect(ratioRow(page,'Себестоимость к выручке').locator('td.c.last')).toHaveText(/^29,9/);
+  await expect(page.locator('table.mx td:first-child').getByText('Валовая маржа',{exact:true})).toHaveCount(0);
+  const cell=ratioRow(page,'Резервы к капиталу').locator('td.c').nth(5);
+  await expect(cell).toHaveText('—');
+  await cell.getByRole('button').click();
+  await expect(page.getByTestId('why-card')).toContainText('В отчёте за 2025 нет строки «Страховые резервы»');
+  await page.locator('.card.box').filter({has:page.locator('table.mx')}).screenshot({path:testInfo.outputPath('coefficients-UZAS.png')});
+});
+
+test('a bank: its share of every bank of the country and its place, off the CBU table of the period\'s end',async({page},testInfo)=>{
+  await setup(page,{ticker:'HMKB',func:'RAT',query:'&y=2025'});
+  await expect(ratioRow(page,'Доля по активам').locator('td.c.last')).toHaveText(/^4,5/);
+  await expect(ratioRow(page,'Доля по активам').locator('td.pp')).toContainText('3-е место из 4 банков');
+  const now=ratioRow(page,'Доля по активам').locator('td.c').last();
+  await expect(now).toHaveText('—');
+  await now.getByRole('button').click();
+  await expect(page.getByTestId('why-card')).toContainText('В таблице ЦБ на');
+  await page.locator('.card.box').filter({has:page.locator('table.mx')}).screenshot({path:testInfo.outputPath('coefficients-HMKB.png')});
+  await page.goto('/catalog?t=HMKB&f=RV&y=2025');
+  const box=page.locator('.card.box').filter({has:page.getByRole('heading',{name:'Сравнение с банками'})});
+  for(const view of ['Рост','Доля рынка']){
+    await box.getByRole('button',{name:view,exact:true}).click();
+    await expect(box.locator('tbody tr.me td').nth(1)).toHaveText(/\d/);
+  }
+  await expect(box).toContainText('Доля среди всех банков страны');
+  await noSideways(page);
+});
+
+for(const [ticker,width,views] of [['TSTA',1440,{'Рост':'Рост прибыли, %','Кредиты и ликвидность':'Кредиты и займы'}],['LSTA',390,{'Рост':'Рост прибыли, %','Лизинг':'Лизинговый портфель'}]])
+  test(`«Аналоги» compare the coefficients among companies of the same type (${ticker}, ${width}px)`,async({page},testInfo)=>{
+    await setup(page,{ticker,width,func:'RV'});
+    const box=page.locator('.card.box').filter({has:page.getByRole('heading',{name:'Сравнение с аналогами'})}),table=box.locator('table.rvt');
+    for(const [view,head] of Object.entries(views)){
+      await box.getByRole('button',{name:view,exact:true}).click();
+      await expect(table.locator('thead th').filter({hasText:head})).toHaveCount(1);
+      await expect(table.locator('tr.me td').nth(1)).toHaveText(/\d/);
+      await expect(table.locator('tr.med td').nth(1),'a median of three companies and more').toHaveText(/\d/);
+      // Only its own type is listed: four enterprises or three leasing companies of the seven.
+      await expect(table.locator('tbody tr:not(.med)')).toHaveCount(ticker==='TSTA'?4:3);
+    }
+    await expect(box.locator('.sub'),'amounts name their unit').toContainText('суммы в млрд сум');
+    await noSideways(page);
+    await box.screenshot({path:testInfo.outputPath(`peers-${ticker}-${width}.png`)});
+    if(ticker!=='TSTA')return;
+    // A company without a loan has a word, not a nought that wins every comparison unexplained.
+    await expect(table.locator('tbody tr').filter({hasText:'TSTD'})).toContainText('нет кредитов');
+    const {values}=await downloaded(page,()=>box.getByRole('button',{name:'Скачать Excel'}).click()),h=headAt(values,'Компания');
+    expect(values[h].slice(2)).toEqual(['Кредиты и займы','Чистый долг','Кредиты к капиталу','Чистый долг к EBITDA','Текущая ликвидность','Быстрая ликвидность','Абсолютная ликвидность']);
+    expect(values[h+1][2]).toBeCloseTo(payloads.compare.UZS.TSTA.years[6].at.TSTA.debt/1000,3);
+    await page.getByRole('group',{name:'Валюта'}).getByRole('button',{name:'USD',exact:true}).click();
+    await expect(box.locator('.sub')).toContainText('$');
+    await expect(table.locator('tr.me td').nth(3),'a ratio is the same in dollars').toHaveText('0,55');
+  });
+
+for(const ticker of ['UZAS','HMKB'])
+  test(`beside the peers a missing coefficient gives its reason, not a dash with a unit (${ticker})`,async({page})=>{
+    await setup(page,{ticker,func:'RAT',query:'&y=2025'});
+    const last=page.locator('table.mx td.pp');
+    await expect(ratioRow(page,'Прибыль на акцию').locator('td.pp')).toHaveText('Нет проверенного числа акций по всем видам акций');
+    expect((await last.allInnerTexts()).filter(x=>/^\s*—/.test(x))).toEqual([]);
+    // The number of years is a plain note there, as in the years' columns: nothing is wrong with the figure.
+    await expect(ratioRow(page,'Рост прибыли за 5 лет').locator('td.pp')).toContainText('за 5 лет');
+    await expect(ratioRow(page,'Рост прибыли за 5 лет').locator('td.pp small.mk')).toHaveCount(0);
+  });

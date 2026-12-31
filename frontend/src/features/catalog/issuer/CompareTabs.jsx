@@ -3,12 +3,18 @@ import React from 'react';
 import { useWidth } from './charts.jsx';
 import { ExcelButton, EmptyCard, PastMarket, Seg, Sign } from './common.jsx';
 import { PeerCell, PeersPending } from './BankTabs.jsx';
+import { COEF, OVER_YEARS, coefCell, coefPeriod, coefText, coefUnit, isToday, ofOneType, peerViews, ratioGroups, todayWhy } from './coefficients.js';
 import { t, tn } from './i18n.js';
 import { cellPeriod, cellYear, columnHead, growthSpan, isFallback, isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';
 import { peerSheet } from './sheets.js';
-import { BMX, MONEY_KEYS, MX, RVSETS, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, share, whole } from './model.js';
+import { MONEY_KEYS, RVSETS, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, share, whole } from './model.js';
 
-const kindCfg = bank => bank ? { MX: BMX, sizeWord: 'активам' } : { MX, sizeWord: 'выручке' };
+const kindCfg = (bank, coef) => ({ MX: ratioGroups(bank ? 'bank' : 'industry', coef), sizeWord: bank ? 'активам' : 'выручке' });
+/** One of the page's indicators or a coefficient of the company's type, at period i. */
+const cellOf = (ctx, k, i, u) => COEF[k] ? coefCell(ctx, k, i) : metricCell(ctx.co, k, i, u);
+const periodOf = (ctx, k, i) => COEF[k] ? coefPeriod(ctx, k, i, metricPeriod(ctx.co, i), cellPeriod(ctx.co, 'er', i)) : cellPeriod(ctx.co, k, i);
+const nameOf = (bank, k) => COEF[k]?.[0] || metricName(bank, k);
+const unitOf = (bank, k) => COEF[k]?.[1] || metricUnit(bank, k);
 
 /** The comparison group: the sector when it has at least two other issuers and is chosen; banks compare with every bank. */
 export function ratioPool(ctx) {
@@ -25,32 +31,44 @@ const WORD = { better: 'лучше', worse: 'хуже', cheaper: 'дешевле
  */
 function WhyCard({ ctx, pick, name, unit }) {
   const { co } = ctx, { k, i } = pick, story = co.spoiled[i] ? spoiledStory(co, i, ctx.unit, ctx.ccy) : null;
-  const c = k ? metricCell(co, k, i, unit) : null, p = k ? cellPeriod(co, k, i) : co.grid.short[i];
+  const c = k ? cellOf(ctx, k, i, unit) : null, p = k ? periodOf(ctx, k, i) : co.grid.short[i];
   const checked = ctx.badge?.last_run_at;
-  const lines = [...(c && c.why && !(story && c.why === spoiledShort(co, i)) ? [`${c.why}${/[.!?]$/.test(c.why) ? '' : '.'}`] : []), ...(story || [])];
+  const lines = [...(c && c.why && !(story && c.why === spoiledShort(co, i)) ? [sentence(c.why)] : []), ...(k && COEF[k] ? [c.place && `${c.place}.`, t('Как считается: {f}', { f: sentence(t(COEF[k][3])) }), k === 'eqg' && beside(ctx, i)].filter(Boolean) : []), ...(story || [])];
   return <div className="card box whyc" role="status" data-testid="why-card">
-    <h3>{c ? c.value == null ? `${t(name)}, ${p}` : t('{name}, {p} — {v}', { name: t(name), p, v: `${c.text}${unit}` }) : spoiledShort(co, i)}</h3>
+    <h3>{c ? c.value == null ? `${t(name)}, ${p}` : t('{name}, {p} — {v}', { name: t(name), p, v: c.words || `${c.text}${COEF[k] ? coefUnit(k, c.value, ctx) : unit}` }) : spoiledShort(co, i)}</h3>
     {lines.map(x => <p key={x}>{x}</p>)}
     {checked && <p className="smallnote">{t('Проверено {d}', { d: dfmt(checked.slice(0, 10)) })}</p>}</div>;
 }
 
+const sentence = s => `${s}${/[.!?]$/.test(s) ? '' : '.'}`;
+/** The profit of the same period, beside the growth of equity since January. */
+const beside = ({ co, f, UC }, i) => { const v = co.g(co.kind === 'bank' ? 'NP' : 'F2270', i); return v == null ? null : t('Чистая прибыль за {p}: {v}.', { p: co.grid.short[i], v: `${f(v)} ${UC}` }); };
+
 export function RatioTab({ ctx }) {
   const [picked, setPick] = React.useState(null);
   if (!ctx.peers) return <div className="tabc"><PeersPending ctx={ctx} /></div>;
-  const { grid, sel, peers } = ctx, bank = ctx.kind === 'bank', cfg = kindCfg(bank), entry = peers.entry;
+  const { grid, sel, peers } = ctx, bank = ctx.kind === 'bank', cfg = kindCfg(bank, peers.coef), entry = peers.entry;
   const { own, name, size, poolName } = ratioPool(ctx), pool = entry.pools[name], ys = entry.ys;
   const who = bank ? 'банков' : 'аналогов';
-  const rowName = k => cfg.MX.flatMap(g => g[1]).find(m => m[0] === k)?.[1] || metricName(bank, k);
+  const rowName = k => cfg.MX.flatMap(g => g[1]).find(m => m[0] === k)?.[1] || nameOf(bank, k);
   const { co } = ctx, twelve = isTwelve(co, grid.ytd) && ys.includes(grid.ytd), old = twelve && co.twelve.old;
   const spoiled = ys.filter(i => co.spoiled[i]), all = cfg.MX.flatMap(g => g[1]);
   const pick = picked && picked.t === co.ticker && ys.includes(picked.i) ? picked : spoiled.length ? { k: null, i: spoiled.at(-1) } : null;
-  const checked = all.filter(([k]) => ys.some(i => co.hist[i]?.[k] != null)).length;
+  const checked = all.filter(([k]) => ys.some(i => co.hist[i]?.[k] != null || peers.coef?.own?.[i]?.v[k] != null)).length;
+  const dirOf = k => all.find(m => m[0] === k)?.[3];
   const me0 = peers.at[co.ticker] || {}, today = peers.today || {};
   const swList = (list, none) => list.length ? list.map(x => <p key={x.k}><b>{t(rowName(x.k))}</b> — {t('{w}, чем у {n} {who}', { w: t(WORD[x.word]), n: share(x.n), who: t(who) })}</p>) : <p>{t(none)}</p>;
   const ofYear = k => { const y = wholeYear(co, k, peers.year); return y && <small> {t('за {y}', { y })}</small>; };
   // A marked figure is compared with nobody: its words stand where the comparison would, the group's median stays.
   const noRank = (k, u, l, pr, market) => {
     const own = market ? today : me0;
+    if (COEF[k]) {
+      const at = market ? peers.live : peers.year, c = coefCell(ctx, k, at), text = c.words || `${c.text}${coefUnit(k, c.value, ctx)}`;
+      if (c.value == null && market && peers.prices) return t(PRICES[peers.prices]);
+      if (c.value == null && !c.words) return <small>{c.why || t('нет данных')}</small>;
+      // An amount or a figure per share is the company's own: there is nobody to set it against.
+      return <Sign className="cellb" text={c.why || t(COEF[k][3])} label={`${t(COEF[k][0])}: ${text}`} onTap={() => setPick({ t: co.ticker, k, i: at, name: COEF[k][0], u })}>{text}{c.notes.map(x => <small key={x} className={OVER_YEARS.has(k) ? undefined : 'mk'}>{x}</small>)}{c.value != null && c.place && <small>{c.place}</small>}{c.value != null && !c.notes.length && pr.pmed == null && dirOf(k) !== 0 && <small>{t('Не с кем сравнить')}</small>}</Sign>;
+    }
     if (own.marks?.[k]) { const c = peerCell(own, k, v => `${fmtRatio(v, u, k)}${after(u)}`); return <span title={c.title}>{c.words || c.text}{c.note && <small className="mk">{c.note}</small>}{c.text === '—' && !c.words && <small>{c.title}</small>}</span>; }
     if (market) return pr.mv != null ? `${fmtRatio(pr.mv, u, k)}${after(u)}` : peers.prices ? t(PRICES[peers.prices]) : k === 'dy' ? t('дивидендов или свежей цены нет') : t('нет свежей цены');
     if (pr.mv != null) return <>{fmtRatio(pr.mv, u, k)}{after(u)}{ofYear(k)} <small>{t('Не с кем сравнить')}</small></>;
@@ -71,21 +89,21 @@ export function RatioTab({ ctx }) {
       <div className="tbl"><table className="mx" data-own-export><thead><tr className="g"><th /><th className="sep" colSpan={ys.length + 1}>{t('Относительно себя')}</th><th className="sep" colSpan={2}>{bank ? t('Относительно других банков') : own ? t('Относительно отрасли') : t('Относительно всех предприятий')}</th></tr>
         <tr><th>{t('Показатель')}</th>{ys.map((i, j) => <th key={i} className={`${j === 0 ? 'sep' : ''}${co.spoiled[i] ? ' badcol' : ''}${i === grid.ytd && twelve ? ' tw' : ''}`} title={co.spoiled[i] ? spoiledShort(co, i) : undefined}>{columnHead(co, i)}{co.spoiled[i] && <small className="mk">{t('не сходится')}</small>}{old && i === grid.ytd && <small className="mk">{t('Старый отчёт')}</small>}</th>)}<th title={t('Последнее значение против среднего за 3 прошлых года')}>{t('Тренд')}</th><th className="sep">{t('Медиана')}</th><th>{t('Компания')}</th></tr></thead>
         <tbody>{cfg.MX.map(([gname, list]) => <React.Fragment key={gname}><tr className="grp"><td colSpan={ys.length + 4}>{t(gname)}</td></tr>
-          {list.map(([k, l, u, , hint]) => { const me = entry.self[k], pr = pool.rows[k], market = ['pe', 'pb', 'dy'].includes(k);
+          {list.map(([k, l, u, , hint]) => { const me = entry.self[k], pr = pool.rows[k], market = isToday(k), coef = !!COEF[k];
             return <tr key={k}><td>{t(l)}<small>{t(hint)}</small></td>
-              {market ? (k === 'pe' && <td className="sep muted" rowSpan={3} colSpan={ys.length + 1} style={{ font: '400 12.5px Inter,sans-serif' }}>{t('Рыночные показатели считаются по сегодняшней цене, поэтому истории по годам нет')}</td>) : <>
-                {ys.map((i, j) => { const mc = metricCell(co, k, i, u), v = mc.value == null ? null : mc.notes.length ? mc.value : me.hv[j], on = pick && pick.k === k && pick.i === i, bad = co.spoiled[i] ? ' badcol' : '';
+              {market ? (k === list[0][0] && <td className="sep muted" rowSpan={list.length} colSpan={ys.length + 1} style={{ font: '400 12.5px Inter,sans-serif' }}>{t(todayWhy(k))}</td>) : <>
+                {coef ? ys.map((i, j) => <CoefCell key={i} ctx={ctx} k={k} i={i} first={j === 0} heat={me.heat?.[j]} on={!!pick && pick.k === k && pick.i === i} open={() => setPick({ t: co.ticker, k, i, name: l, u })} />) : ys.map((i, j) => { const mc = metricCell(co, k, i, u), v = mc.value == null ? null : mc.notes.length ? mc.value : me.hv?.[j], on = pick && pick.k === k && pick.i === i, bad = co.spoiled[i] ? ' badcol' : '';
                   const open = () => setPick({ t: co.ticker, k, i, name: l, u });
                   const y = cellYear(co, k, i), year = y && <small className="yr">{y}</small>;
                   if (!co.twelve && (v == null || mc.why)) return <td key={i} className={`c${v == null ? ' na' : ''}${j === 0 ? ' sep' : ''}${v != null && i === sel ? ' last' : ''}`} title={mc.why}><div>{v == null ? '—' : fmtRatio(v, u)}</div></td>;
                   if (v == null) return <td key={i} className={`c na${j === 0 ? ' sep' : ''}${bad}`}><Sign className="cellb" text={mc.why} label={`${t(l)}, ${cellPeriod(co, k, i)}: ${mc.words || '—'}. ${mc.why}`} aria-pressed={!!on} onTap={open}>{mc.words || '—'}{year}</Sign></td>;
                   // No heat: growth of part of a year, not set against whole years.
-                  const z = me.heat[j], c = z >= 0 ? 'var(--success)' : 'var(--danger)';
+                  const z = me.heat?.[j], c = z >= 0 ? 'var(--success)' : 'var(--danger)';
                   return <td key={i} className={`c${j === 0 ? ' sep' : ''}${i === sel ? ' last' : ''}${bad}`} title={mc.why || `${growthSpan(co, k, i) || cellPeriod(co, k, i)}: ${fmtRatio(v, u)}${u === '%' ? '%' : ''} · ${z == null ? t('с начала года, с целыми годами не сравнивается') : `${t('обычно')} ${fmtRatio(me.med, u)}`}`}>{mc.why ? <Sign className="cellb" text={mc.why} label={`${t(l)}, ${cellPeriod(co, k, i)}: ${fmtRatio(v, u)}. ${mc.why}`} aria-pressed={!!on} onTap={open}>{fmtRatio(v, u)}{mc.notes.filter(x => !old || !x.endsWith(t('Старый отчёт'))).map(x => <small key={x} className="mk">{x}</small>)}{year}</Sign>
                     : <div style={z == null ? undefined : { '--hb': `color-mix(in srgb,${c} ${whole(Math.abs(z) * 42)}%,transparent)` }}>{fmtRatio(v, u)}{year}</div>}</td>; })}
                 <td className="tr">{me.trend === 'up' ? <span style={{ color: 'var(--success)' }} title={t('лучше среднего за прошлые 3 года')}>▲</span> : me.trend === 'dn' ? <span style={{ color: 'var(--danger)' }} title={t('хуже среднего за прошлые 3 года')}>▼</span> : me.trend === 'eq' ? <span className="muted" title={t('примерно как обычно')}>●</span> : null}</td></>}
-              <td className="md sep" title={pr.pmed == null ? t(pr.why === 'other_period' ? 'У других компаний группы этот показатель за другой период' : 'Показатель есть меньше чем у двух компаний группы') : undefined}>{pr.pmed == null ? '—' : fmtRatio(pr.pmed, u, k)}</td>
-              {pr.pp ? <td className="pp" style={{ '--pc': pr.pp.gd >= 65 ? 'var(--success)' : pr.pp.gd <= 35 ? 'var(--danger)' : 'var(--text-secondary)' }}><div className="pt"><span>{fmtRatio(pr.mv, u, k)}{after(u)}{ofYear(k)}</span><b>{t('{w}, чем у {n}', { w: t(WORD[pr.pp.word]), n: share(pr.pp.n) })}</b></div><div className="pb"><u /><i style={{ left: `${Math.max(3, Math.min(97, pr.pp.gd))}%` }} /></div></td>
+              <td className="md sep" title={pr.pmed == null ? t(pr.why === 'other_period' ? 'У других компаний группы этот показатель за другой период' : coef ? 'Сравнивать не с кем: нужны хотя бы три компании того же вида' : 'Показатель есть меньше чем у двух компаний группы') : undefined}>{pr.pmed == null ? '—' : coef ? medianText(ctx, k, pr.pmed) : fmtRatio(pr.pmed, u, k)}</td>
+              {pr.pp ? <td className="pp" style={{ '--pc': pr.pp.gd >= 65 ? 'var(--success)' : pr.pp.gd <= 35 ? 'var(--danger)' : 'var(--text-secondary)' }}><div className="pt"><span>{coef ? <Sign className="cellb" text={t(COEF[k][3])} label={`${t(l)}: ${medianText(ctx, k, pr.mv)}`} onTap={() => setPick({ t: co.ticker, k, i: market ? peers.live : peers.year, name: l, u })}>{coefWord(ctx, k, market ? peers.live : peers.year) || medianText(ctx, k, pr.mv)}</Sign> : <>{fmtRatio(pr.mv, u, k)}{after(u)}{ofYear(k)}</>}</span><b>{t('{w}, чем у {n}', { w: t(WORD[pr.pp.word]), n: share(pr.pp.n) })}</b></div><div className="pb"><u /><i style={{ left: `${Math.max(3, Math.min(97, pr.pp.gd))}%` }} /></div></td>
                 : <td className="pp muted">{noRank(k, u, l, pr, market)}</td>}
             </tr>; })}</React.Fragment>)}</tbody></table></div>
       <div className="mxleg"><span><i style={{ background: 'linear-gradient(90deg,color-mix(in srgb,var(--danger) 42%,transparent),transparent,color-mix(in srgb,var(--success) 42%,transparent))' }} />{t('по годам: хуже / лучше обычного для самой компании')}</span><span>{t('▲▼ последнее значение против среднего за 3 года')}</span>{twelve ? <span>{columnHead(co, grid.ytd)}: {isFallback(co, grid.ytd) && !co.twelve.base ? t('балансовые показатели — на эту дату; маржу, доходность и оборачиваемость посчитать не по чему: нет цифр свежего годового отчёта') : isFallback(co, grid.ytd) ? t('балансовые показатели — на эту дату, маржа, доходность и оборачиваемость — {p}: за 12 месяцев их не посчитать', { p: metricPeriod(co, grid.ytd) }) : t('маржа, доходность и оборачиваемость — за последние 12 месяцев, рост и балансовые показатели — за {p}', { p: grid.short[grid.ytd] })}</span> : grid.ytd >= 0 && <span>{axisLabel(grid, grid.ytd)}: {bank ? t('доходности, стоимость риска, ROE и ROA пересчитаны на год; рост кредитов и депозитов — с начала года, с целыми годами не сравнивается') : t('ROE, ROA и оборачиваемость пересчитаны на год')}</span>}</div>
@@ -94,12 +112,24 @@ export function RatioTab({ ctx }) {
   </div>;
 }
 
+/** An amount or a ratio in the last two columns. */
+const medianText = (ctx, k, v) => `${coefText(k, v, ctx.unit)}${COEF[k][1] === 'sum' ? '' : coefUnit(k, v, ctx)}`;
+const coefWord = (ctx, k, i) => coefCell(ctx, k, i).words;
+/** One coefficient of one period: every one tells how it is struck, on a tap. */
+function CoefCell({ ctx, k, i, first, heat, on, open }) {
+  const { co } = ctx, c = coefCell(ctx, k, i), p = periodOf(ctx, k, i), bad = co.spoiled[i] ? ' badcol' : '', color = heat >= 0 ? 'var(--success)' : 'var(--danger)', shown = c.words || c.text;
+  const words = `${p}. ${c.why || t(COEF[k][3])}`;
+  return <td className={`c${c.value == null ? ' na' : ''}${first ? ' sep' : ''}${i === ctx.sel && c.value != null ? ' last' : ''}${bad}`}>
+    <div style={heat == null || c.value == null ? undefined : { '--hb': `color-mix(in srgb,${color} ${whole(Math.abs(heat) * 42)}%,transparent)` }}>
+      <Sign className="cellb" text={words} label={`${t(COEF[k][0])}, ${p}: ${shown}${c.value == null || c.words ? '' : coefUnit(k, c.value, ctx)}. ${c.why || ''}`} aria-pressed={on} onTap={open}>{shown}{c.notes.map(x => <small key={x} className={OVER_YEARS.has(k) ? 'yr' : 'mk'}>{x}</small>)}</Sign></div></td>;
+}
+
 const tipOf = p => t('{l}: {v} · лучше, чем в {s} прошлых лет · лучше, чем у {q} аналогов', { l: p.l, v: nf(p.lv, 2), s: share(p.self), q: share(p.peer) });
 
 function Quad({ ctx, points, poolName }) {
   const [ref, cw] = useWidth(640);
   const bank = ctx.kind === 'bank';
-  const S = points.map(p => ({ ...p, l: t(metricName(bank, p.k)) }));
+  const S = points.map(p => ({ ...p, l: t(nameOf(bank, p.k)) }));
   const W = Math.min(640, cw), H = W < 520 ? 380 : 440, P = W < 520 ? 22 : 40, PT = 30, PB = 62, cl = v => Math.max(3, Math.min(97, v));
   const X = v => P + cl(v) / 100 * (W - 2 * P), Y = v => H - PB - cl(v) / 100 * (H - PT - PB);
   const raw = S.map(s => ({ ...s, x: X(s.self), y: Y(s.peer) })), pts = [];
@@ -138,7 +168,7 @@ function Quad({ ctx, points, poolName }) {
 function Chord({ ctx, chord, poolName, cfg }) {
   const { grid, peers } = ctx, mode = ctx.ui.ch, bank = ctx.kind === 'bank';
   const [hover, setHover] = React.useState(null);
-  const byPeers = mode !== 'years', N = chord.members.length, s = chord.self ?? -1, metrics = bank ? 13 : 10;
+  const byPeers = mode !== 'years', N = chord.members.length, s = chord.self ?? -1, metrics = peers.coef?.chord ?? (bank ? 13 : 10);
   const lab = i => byPeers ? ctx.names[chord.members[i]] || chord.members[i] : metricAxis(ctx.co, chord.members[i]), short = x => x.length > 18 ? x.slice(0, 17) + '…' : x;
   const head = <div className="hrow"><div><h3>{t('Круговая матрица: с кем выигрывает, с кем проигрывает')}</h3><p className="sub">{byPeers
     ? t('{name} против {n} ближайших по {size} {who}', { name: ctx.name, n: Math.max(0, N - 1), size: t(cfg.sizeWord), who: t(bank ? 'банков' : poolName === 'аналогов отрасли' ? 'компаний отрасли' : 'предприятий') })
@@ -156,8 +186,8 @@ function Chord({ ctx, chord, poolName, cfg }) {
   const oc = r => r.w.length > r.l.length ? 'var(--success)' : r.w.length < r.l.length ? 'var(--danger)' : '#9aa3b5';
   const pick = b => ctx.setUi({ chSel: b });
   const S = R.find(r => r.b === chSel);
-  const fv = (k, v) => { const u = metricUnit(bank, k); return u === '%' ? nf(v, 1) + '%' : u === 'п.п.' ? `${nf(v, 1)} ${t('п.п.')}` : nf(v, 2) + '×'; };
-  const item = x => <li key={x.k}><span>{t(metricName(bank, x.k))}</span><b>{fv(x.k, x.a)}</b><em>vs</em><i>{fv(x.k, x.b)}</i></li>;
+  const fv = (k, v) => { const u = unitOf(bank, k); return u === '%' ? nf(v, 1) + '%' : u === 'п.п.' ? `${nf(v, 1)} ${t('п.п.')}` : nf(v, 2) + '×'; };
+  const item = x => <li key={x.k}><span>{t(nameOf(bank, x.k))}</span><b>{fv(x.k, x.a)}</b><em>vs</em><i>{fv(x.k, x.b)}</i></li>;
   const compared = S ? S.w.length + S.l.length + S.eq.length : 0;
   return <div className="card box">{head}
     <div className="chw"><div><svg className="chord" viewBox="-80 -6 620 432" role="img" aria-label={t('Круговая матрица: {a} против {n} соперников', { a: lab(s), n: N - 1 })} style={{ maxWidth: 560 }}>
@@ -179,8 +209,8 @@ function Chord({ ctx, chord, poolName, cfg }) {
           <p className="smallnote">{t('Сравнили {a} из {b} показателей', { a: compared, b: metrics })}{metrics - compared ? t(', по остальным у одной из сторон нет данных') : ''}. {byPeers ? t('Слева значение компании, справа — соперника.') : t('Слева значение за {a}, справа — за {b}.', { a: lab(s), b: lab(S.b) })}</p>
           <div className="chd-c"><div><h5 style={{ color: 'var(--success)' }}>{t('{a} лучше', { a: short(lab(s)) })} · {S.w.length}</h5><ul>{S.w.length ? S.w.map(item) : <li className="muted">—</li>}</ul></div><div><h5 style={{ color: 'var(--danger)' }}>{t('{a} лучше', { a: short(lab(S.b)) })} · {S.l.length}</h5><ul>{S.l.length ? S.l.map(item) : <li className="muted">—</li>}</ul></div></div>
           <div className="chd-s"><h5>{t('В чём каждый сильнее всей группы')}</h5><div className="chd-c">{[s, S.b].map(i => { const zz = chord.strong[i]; return <div key={i}><b className="chd-n">{short(lab(i))}</b>
-            {zz.top.length ? zz.top.slice(0, 5).map(x => <span key={x.k} className="chip up">{t(metricName(bank, x.k))} <small>{t('лучше {a} из {b}', { a: x.better, b: x.of })}</small></span>) : <span className="chip">{t('явных сильных сторон нет')}</span>}
-            {zz.low.slice(0, 3).map(x => <span key={x.k} className="chip dn">{t(metricName(bank, x.k))} <small>{t('хуже {a} из {b}', { a: x.worse, b: x.of })}</small></span>)}</div>; })}</div></div></div>}
+            {zz.top.length ? zz.top.slice(0, 5).map(x => <span key={x.k} className="chip up">{t(nameOf(bank, x.k))} <small>{t('лучше {a} из {b}', { a: x.better, b: x.of })}</small></span>) : <span className="chip">{t('явных сильных сторон нет')}</span>}
+            {zz.low.slice(0, 3).map(x => <span key={x.k} className="chip dn">{t(nameOf(bank, x.k))} <small>{t('хуже {a} из {b}', { a: x.worse, b: x.of })}</small></span>)}</div>; })}</div></div></div>}
       </div></div></div>;
 }
 
@@ -194,8 +224,9 @@ export function PeersTab({ ctx }) {
   const { co, grid, peers } = ctx, ui = ctx.ui.rv, PI = peers.year, at = peers.at;
   const rowOf = x => ({ t: x, ...at[x] });
   if (!at[co.ticker] || !peers.entry.peers) return <div className="tabc"><EmptyCard title={t('За {p} не хватает данных для сравнения', { p: grid.short[PI] })}>{t('Выберите другой год.')}</EmptyCard></div>;
+  const [sets, views] = peerViews(RVSETS, peers.coef), view = sets[ui.view] ? ui.view : 'fin';
   const own = ui.own && peers.same.length >= 3, stats = peers.entry.peers[own ? 'same' : 'all'];
-  const me = rowOf(co.ticker), others = (own ? peers.same : peers.all).map(rowOf);
+  const me = rowOf(co.ticker), kin = x => !ofOneType(view) || peers.issuers[x]?.family === peers.issuers[co.ticker]?.family, others = (own ? peers.same : peers.all).filter(kin).map(rowOf);
   const missing = t('В отчёте нет нужных строк или баланс не сходится');
   const card = ([k, l, txt, u]) => { const c = stats.cards[k], own = me.marks?.[k] ? peerCell(me, k, v => rvs(v, k) + u) : null;
     if (own) return <div key={k} className="card"><span>{l}</span><b>{own.words || own.text}{stats.med[k] != null && <small>{t('медиана')} {rvs(stats.med[k], k)}</small>}</b><p title={own.title}>{own.note || own.title}</p></div>;
@@ -203,25 +234,24 @@ export function PeersTab({ ctx }) {
     if (c.p == null) return <div key={k} className="card na"><span>{l}</span><b>{rvs(c.v, k)}{u}</b><p>{t('Не с кем сравнить')}</p></div>;
     return <div key={k} className="card"><span>{l}</span><b>{rvs(c.v, k)}{u}<small>{t('медиана')} {rvs(c.med, k)}</small></b><div className="pbar"><u /><i style={{ left: `${Math.max(2, Math.min(98, c.p))}%` }} /></div><p>{t(txt, { n: share(c.p) })}</p></div>; };
   // Beside twelve months: the sums and EBITDA are of these, growth of the last full year.
-  const HINT = { rev: 'Выручка за 12 месяцев, в выбранных единицах', gp: 'Выручка минус себестоимость за 12 месяцев, в выбранных единицах', op: 'Прибыль от основной деятельности за 12 месяцев, в выбранных единицах', np: 'Чистая прибыль за 12 месяцев, в выбранных единицах', ebitda: 'Операционная прибыль плюс износ и амортизация за 12 месяцев, в выбранных единицах. Износ взят как прирост накопленного износа в балансе за эти месяцы — это оценка', em: 'EBITDA к выручке за 12 месяцев', eq: 'Собственный капитал на дату отчёта, в выбранных единицах', as: 'Всего активов на дату отчёта, в выбранных единицах' };
-  const cols = RVSETS[ui.view].map(([k, l, h]) => { const y = wholeYear(co, k, PI); return isTwelve(co, PI) ? [k, y ? `${t(l)} · ${y}` : l, HINT[k] || h] : [k, l, h]; }), s = ui.sort;
+  const HINT = { rev: 'Выручка за 12 месяцев, в выбранных единицах', np: 'Чистая прибыль за 12 месяцев, в выбранных единицах', ebitda: 'Операционная прибыль плюс износ и амортизация за 12 месяцев, в выбранных единицах. Износ взят как прирост накопленного износа в балансе за эти месяцы — это оценка', em: 'EBITDA к выручке за 12 месяцев', eq: 'Собственный капитал на дату отчёта, в выбранных единицах', as: 'Всего активов на дату отчёта, в выбранных единицах' };
+  const cols = sets[view].map(([k, l, h]) => { const y = wholeYear(co, k, PI); return isTwelve(co, PI) ? [k, y ? `${t(l)} · ${y}` : l, HINT[k] || h] : [k, l, h]; }), s = ui.sort;
   const rows = others.slice().sort((a, b) => { const x = a[s], y = b[s]; if (x == null) return 1; if (y == null) return -1; return (x - y) * ui.dir; });
-  const cellV = (k, v) => v == null ? '—' : MONEY_KEYS.includes(k) ? ctx.f(v) : rvs(v, k);
-  const tr = (r, cls) => <tr key={r.t} className={cls || 'click'} onClick={cls ? undefined : () => ctx.openIssuer(r.t)}><td><b>{ctx.names[r.t] || r.t}</b><small>{r.t} · {ctx.sectorOf(r.t)}</small></td>{cols.map(([k]) => <PeerCell key={k} row={r} k={k} format={v => cellV(k, v)} missing={['pe', 'pb', 'ep', 'dy'].includes(k) ? t('Нет свежей цены или данных') : missing} />)}</tr>;
+  const cellV = (k, v) => v == null ? '—' : MONEY_KEYS.includes(k) ? ctx.f(v) : COEF[k] ? coefText(k, v, ctx.unit) : rvs(v, k);
+  const tr = (r, cls) => <tr key={r.t} className={cls || 'click'} onClick={cls ? undefined : () => ctx.openIssuer(r.t)}><td><b>{ctx.names[r.t] || r.t}</b><small>{r.t} · {ctx.sectorOf(r.t)}</small></td>{cols.map(([k]) => <PeerCell key={k} row={r} k={k} format={v => cellV(k, v)} missing={['pe', 'pb', 'dy', 'ps', 'eve'].includes(k) ? t('Нет свежей цены или данных') : missing} />)}</tr>;
   const sort = k => ctx.setUi({ rv: { ...ui, sort: k, dir: ui.sort === k ? -ui.dir : -1 } });
-  const views = [['fin', t('Финансы')], ['qual', t('Доходность и долг')], ['mkt', t('Рынок')]];
   const shown = ui.more ? rows : rows.slice(0, 12);
   // The full year whose EBITDA stands, named, where the twelve months give none.
   const older = [me, ...rows].map(r => r.marks?.ebitda?.year || r.marks?.em?.year).find(Boolean);
-  const subtitle = `${others.length} ${tn(others.length, 'компания', 'компании', 'компаний')} · ${own ? ctx.sectorName : t('все предприятия')} · ${t('НСБУ')} · ${metricPeriod(co, PI)}${PI !== ctx.sel ? ` (${t(isTwelve(co, ctx.sel) ? '12 месяцев по отчёту за {p} собрать нельзя' : 'за {p} у аналогов нет отчёта о прибылях', { p: grid.short[ctx.sel] })})` : ''}${ui.view === 'fin' ? ` · ${t('суммы в {u}', { u: ctx.UC })}` : ''}`;
-  return <div className="tabc"><div className="pos">{[['roe', 'ROE', 'рентабельность выше, чем у {n} аналогов', '%'], ['pe', 'P/E', 'дороже по прибыли, чем {n} аналогов', ''], ['pb', 'P/B', 'дороже по капиталу, чем {n} аналогов', ''], ['de', t('Долг / капитал'), 'больше долга, чем у {n} аналогов', '']].map(card)}</div>
+  const subtitle = `${others.length} ${tn(others.length, 'компания', 'компании', 'компаний')} · ${own ? ctx.sectorName : t(ofOneType(view) ? 'компании того же вида' : 'все предприятия')} · ${t('НСБУ')} · ${metricPeriod(co, PI)}${PI !== ctx.sel ? ` (${t(isTwelve(co, ctx.sel) ? '12 месяцев по отчёту за {p} собрать нельзя' : 'за {p} у аналогов нет отчёта о прибылях', { p: grid.short[ctx.sel] })})` : ''}${cols.some(([k]) => MONEY_KEYS.includes(k)) ? ` · ${t('суммы в {u}', { u: ctx.UC })}` : ''}`;
+  return <div className="tabc"><div className="pos">{[['roe', 'ROE', 'рентабельность выше, чем у {n} аналогов', '%'], ['pe', 'P/E', 'дороже по прибыли, чем {n} аналогов', ''], ['pb', 'P/B', 'дороже по капиталу, чем {n} аналогов', ''], ['de', t('Долг / капитал'), 'больше долга, чем у {n} аналогов', '']].filter(([k]) => k in stats.cards).map(card)}</div>
     <div className="card box"><div className="hrow"><div><h3>{t('Сравнение с аналогами')}</h3><p className="sub">{subtitle}</p></div><span className="sp" />
       <Seg label={t('Группа')} value={own} onChange={v => ctx.setUi({ rv: { ...ui, own: v } })} options={[[false, t('Все предприятия')], [true, `${ctx.sectorName} · ${peers.same.length}`, { disabled: peers.same.length < 3, title: peers.same.length < 3 ? t('В отрасли «{s}» меньше трёх компаний', { s: ctx.sectorName }) : undefined }]]} />
-      <Seg label={t('Набор показателей')} value={ui.view} onChange={view => ctx.setUi({ rv: { ...ui, view, sort: RVSETS[view][0][0], dir: -1 } })} options={views} />
-      {!(ui.view === 'mkt' && peers.live != null && PI !== peers.live) && <ExcelButton name={`${co.ticker}-peers-${ui.view}-${paramFromKey(grid.keys[PI])}`} sheet={() => peerSheet({ ctx, title: t('Сравнение с аналогами'), view: views.find(([v]) => v === ui.view)[1], subtitle, first: t('Компания'), cols, me, others: rows, median: [t('Медиана группы'), stats.med],
-        digits: () => 2, notes: ui.view === 'fin' ? [t('EBITDA — оценка: операционная прибыль плюс прирост накопленного износа и амортизации в балансе.'), ...(older ? [t('«за {y} год» — EBITDA за 12 месяцев посчитать нельзя, взята цифра за {y} год; в медиане она не участвует.', { y: older })] : [])] : ui.view === 'mkt' ? [t('P/E, P/B, дивидендная доходность и другие рыночные показатели считаются по сегодняшней цене акции.')] : [] })} />}</div>
-      {ui.view === 'mkt' && peers.live != null && PI !== peers.live ? <PastMarket ctx={ctx} /> : <><div className="tbl"><table className="rvt" data-own-export><thead><tr><th>{t('Компания')}</th>{cols.map(([k, l, h]) => <th key={k} className={s === k ? 'on' : ''} title={t(h)} aria-sort={s === k ? (ui.dir < 0 ? 'descending' : 'ascending') : undefined}><button type="button" className="thb" onClick={() => sort(k)}>{t(l)}{s === k && <span className="ar">{ui.dir < 0 ? '↓' : '↑'}</span>}</button></th>)}</tr></thead>
+      <Seg label={t('Набор показателей')} value={view} onChange={to => ctx.setUi({ rv: { ...ui, view: to, sort: sets[to][0][0], dir: -1 } })} options={views} />
+      {!(view === 'mkt' && peers.live != null && PI !== peers.live) && <ExcelButton name={`${co.ticker}-peers-${view}-${paramFromKey(grid.keys[PI])}`} sheet={() => peerSheet({ ctx, title: t('Сравнение с аналогами'), view: views.find(([v]) => v === view)[1], subtitle, first: t('Компания'), cols, me, others: rows, median: [t('Медиана группы'), stats.med],
+        digits: () => 2, notes: view === 'fin' ? [t('EBITDA — оценка: операционная прибыль плюс прирост накопленного износа и амортизации в балансе.'), ...(older ? [t('«за {y} год» — EBITDA за 12 месяцев посчитать нельзя, взята цифра за {y} год; в медиане она не участвует.', { y: older })] : [])] : view === 'mkt' ? [t('P/E, P/B, дивидендная доходность и другие рыночные показатели считаются по сегодняшней цене акции.')] : [] })} />}</div>
+      {view === 'mkt' && peers.live != null && PI !== peers.live ? <PastMarket ctx={ctx} /> : <><div className="tbl"><table className="rvt" data-own-export><thead><tr><th>{t('Компания')}</th>{cols.map(([k, l, h]) => <th key={k} className={s === k ? 'on' : ''} title={t(h)} aria-sort={s === k ? (ui.dir < 0 ? 'descending' : 'ascending') : undefined}><button type="button" className="thb" onClick={() => sort(k)}>{t(l)}{s === k && <span className="ar">{ui.dir < 0 ? '↓' : '↑'}</span>}</button></th>)}</tr></thead>
         <tbody>{tr(me, 'me')}<tr className="med"><td>{t('Медиана группы')}</td>{cols.map(([k]) => <td key={k}>{cellV(k, stats.med[k])}</td>)}</tr>{shown.map(r => tr(r, ''))}</tbody></table></div>
       {rows.length > 12 && <button type="button" className="btn" style={{ marginTop: 10 }} onClick={() => ctx.setUi({ rv: { ...ui, more: !ui.more } })}>{ui.more ? t('Свернуть') : t('Показать все {n}', { n: rows.length })}</button>}
-      <p className="smallnote" style={{ marginTop: 10 }}>{ui.view === 'fin' ? isTwelve(co, PI) ? `${t('EBITDA посчитана за те же 12 месяцев, что и выручка: операционная прибыль плюс прирост накопленного износа и амортизации в балансе, то есть это оценка.')} ${older ? t('Если за 12 месяцев её посчитать нельзя (например, были списания), показана цифра за {y} год с пометкой, в медиане она не участвует.', { y: older }) : t('Если за 12 месяцев её посчитать нельзя (например, были списания), стоит «—».')} ` : t('EBITDA посчитана как операционная прибыль плюс прирост накопленного износа и амортизации в балансе, то есть это оценка. Если износ за год посчитать нельзя (например, были списания), стоит «—».') + ' ' : t('«—» значит, что нет свежей цены или данных, «>100» — что прибыль очень мала относительно цены.') + ' '}{t('При наведении на заголовок видно, что значит показатель.')}</p></>}</div></div>;
+      <p className="smallnote" style={{ marginTop: 10 }}>{view === 'fin' ? isTwelve(co, PI) ? `${t('EBITDA посчитана за те же 12 месяцев, что и выручка: операционная прибыль плюс прирост накопленного износа и амортизации в балансе, то есть это оценка.')} ${older ? t('Если за 12 месяцев её посчитать нельзя (например, были списания), показана цифра за {y} год с пометкой, в медиане она не участвует.', { y: older }) : t('Если за 12 месяцев её посчитать нельзя (например, были списания), стоит «—».')} ` : t('EBITDA посчитана как операционная прибыль плюс прирост накопленного износа и амортизации в балансе, то есть это оценка. Если износ за год посчитать нельзя (например, были списания), стоит «—».') + ' ' : (view === 'mkt' ? t('«—» значит, что нет свежей цены или данных, «>100» — что прибыль очень мала относительно цены.') : ofOneType(view) ? t('Здесь только компании того же вида: у остальных эти показатели считаются по другим строкам. Медиана — от трёх компаний.') : t('«—» значит, что в отчёте нет нужных строк или для этого вида компаний показатель не считается.')) + ' '}{t('При наведении на заголовок видно, что значит показатель.')}</p></>}</div></div>;
 }

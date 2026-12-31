@@ -185,7 +185,7 @@ def test_only_a_refuted_total_marks_a_quarter_and_not_an_unfilled_one():
     table = {'columns': [{'key': k, 'basis': 'asof'} for k in keys], 'rows': [
         {'id': 'F1:400', 'cells': dict(zip(keys, (cell('SOURCE_BALANCE_MISMATCH'), cell('PERIOD_COVERAGE_MISSING'), {'value': 5, 'quality': 'valid'})))},
         {'id': 'F1:780', 'cells': {keys[2]: cell('SOURCE_PASSIVE_TOTAL_MISMATCH')}}]}
-    _, blocked = _quarters('X', 'industry', 'industry', lambda *a, **k: table)
+    _, blocked = _quarters('X', 'industry', 'industry', table)
     assert blocked == {'2025-09-30'}
 
 

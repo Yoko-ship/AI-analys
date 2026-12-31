@@ -166,6 +166,10 @@ class Issuer:
         # None, 'reason': why a check refused it}. Growth of that first year
         # reads it and nothing else does: the page has no column for it.
         self.opening = None
+        # The statement template, which names its set of coefficients (coefficients.family).
+        self.template = None
+        # They themselves by period, as the comparison laid them (issuer_compare).
+        self.coefficients = None
         self._hist = self._ok = self._shown = None
 
     def g(self, code, i):

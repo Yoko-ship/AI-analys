@@ -17,7 +17,7 @@ from typing import Any
 
 import fundamentals
 from catalogue import switches
-from server.catalog import (filing_checks, issuer_compare, issuer_forms, issuer_lines, issuer_model, issuer_quarters, issuer_twelve, issuer_view, peer_pack, table_rows,
+from server.catalog import (coefficients, filing_checks, issuer_compare, issuer_forms, issuer_lines, issuer_model, issuer_quarters, issuer_twelve, issuer_view, peer_pack, table_rows,
                             usd_rates)
 from server.metrics import base as unified_base
 
@@ -96,7 +96,7 @@ def own_issuer(ticker: str) -> tuple[issuer_model.Issuer | None, str | None]:
     template, full = (issuer_lines.since(table, peer_pack.FROM_YEAR) for table in (template, full))
     columns, lines, refuted, reasons, settled = issuer_lines.read(ticker.upper(), kind, template, full)
     co = issuer_model.issuer(ticker.upper(), drawn, columns, lines, refuted, reasons, issuer_lines.shown(kind, template, full, settled), opening)
-    co.settled = settled_on_grid(co, settled)
+    co.settled, co.template = settled_on_grid(co, settled), kind
     co.corrected = issuer_model.corrected(drawn, co.grid, co.d, columns, issuer_forms.as_drawn(kind, table_rows.corrected(template, full, columns)))
     if switches.unified():
         co.twelve = unified_base.record_of(co, issuer_twelve.read(ticker, kind, full, peer_pack.load_columns), _market_row(ticker))
@@ -211,7 +211,7 @@ def market_map(screener: dict | None) -> dict[str, dict]:
 
 def market_digest(market: dict[str, dict]) -> str:
     """The figures of `market_map` that the comparison draws, as a cache key."""
-    used = {t: [r.get(k) for k in ('pe', 'pb', 'dy', 'ep', 'cg5', 'price', 'marks')] + [(r.get('unified') or {}).get('pe_end'), {k: (r.get('metric_reasons') or {}).get(k) for k in ('pe', 'pb', 'ep')}] for t, r in sorted(market.items())}
+    used = {t: [r.get(k) for k in ('pe', 'pb', 'ps', 'dy', 'price', 'marks', 'market_cap', 'market_cap_reason', 'issuer_shares', 'issuer_par', 'dividends_12m')] + [(r.get('unified') or {}).get('pe_end'), {k: (r.get('metric_reasons') or {}).get(k) for k in ('pe', 'pb', 'ps')}] for t, r in sorted(market.items())}
     return hashlib.sha256(json.dumps(used, default=str).encode()).hexdigest()
 
 
@@ -243,7 +243,7 @@ def compared(ticker: str, ccy: str = 'UZS', market: dict | None = None) -> dict[
 def peer_issuer(ticker: str, packed: dict, grid: dict) -> issuer_model.Issuer:
     """An issuer of the peer pack on the page's grid."""
     co = issuer_model.Issuer(ticker, packed['kind'], grid, issuer_model.series(packed['kind'], grid, packed['columns'], packed['lines']))
-    co.opening = issuer_model.opened(packed.get('opening'))
+    co.opening, co.template = issuer_model.opened(packed.get('opening')), packed.get('template')
     return co
 
 
@@ -257,7 +257,7 @@ def _compared(ticker: str, ccy: str, market: dict | None, key: str, pack: dict, 
         group[t] = peer_issuer(t, iss, co.grid)
         group[t].twelve = records.get(t)
         sectors[t] = iss.get('sector')
-        meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind']}
+        meta[t] = {'name': iss.get('name'), 'sector': iss.get('sector'), 'kind': iss['kind'], 'family': coefficients.family(iss.get('template') or iss['kind'])}
     group[co.ticker] = co
     cbu = _bank_cbu(co, issuers) if co.kind == 'bank' else None
     sector = sectors.get(co.ticker)
@@ -271,6 +271,7 @@ def _compared(ticker: str, ccy: str, market: dict | None, key: str, pack: dict, 
         rates = [{**r, 'flow12': over['flow']} if i == co.grid['ytd'] else r for i, r in enumerate(rates)]
     if rates:
         view = issuer_compare.convert_compare(view, rates)
+    view = issuer_compare.light(view)
     view['issuers'] = meta
     view['sector'] = sector
     return {'ok': True, 'supported': True, 'ccy': ccy, 'market': bool(market), **view}

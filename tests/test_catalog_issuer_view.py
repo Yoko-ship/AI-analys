@@ -392,9 +392,9 @@ def test_market_multiples_stand_only_beside_the_latest_period():
     market = {'ABKZ': {'pe': 12.0, 'pb': 1.1, 'dy': 2.0, 'ep': 8.3, 'cg5': 14.0}, 'CBSK': {'pe': 8.3, 'pb': 1.88, 'dy': 7.36, 'ep': 12.0, 'cg5': 3.0}}
     view = cmp.compare_view(group['ABKZ'], 'chem', group, {'ABKZ': 'chem', 'CBSK': 'build', 'CBS2': 'build'}, market)
     assert view['live'] == 5, 'industrial peers compare nine months on the last year'
-    assert view['years'][5]['at']['ABKZ']['pe'] == 12.0 and view['years'][5]['at']['ABKZ']['cagr'] == 14.0
+    assert view['years'][5]['at']['ABKZ']['pe'] == 12.0 and not {'ep', 'cagr'} & set(view['years'][5]['at']['ABKZ']), 'the growth of the market table is of net profit, not of revenue'
     old = view['years'][4]['at']['ABKZ']
-    assert old['pe'] is None and old['ep'] is None and old['cagr'] is None
+    assert old['pe'] is None
     assert view['sel'][4]['peers']['all']['cards']['pe'] is None
 
 

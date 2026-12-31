@@ -646,6 +646,9 @@ html[data-theme="light"] .uzc .seg button.on{box-shadow:0 1px 2px rgba(29,36,51,
 .uzc .mx .c.na .cellb{color:var(--muted);font-weight:500}
 .uzc .mx .cellb[aria-pressed="true"]{background:var(--surface-2)}
 .uzc .mx .cellb small{text-decoration:none}
+/* A coefficient's cell has its colour on the wrapper: the button inside adds no second padding. */
+.uzc .mx td.c div:has(>.cellb){padding:0}
+.uzc .mx td.pp .cellb{padding:0;text-align:left}
 .uzc .mx th.tw{min-width:86px}
 .uzc .mx td.c small.yr{display:block;font-size:11px;font-weight:400;color:var(--text-secondary);white-space:nowrap}
 .uzc .mx .badcol{background:color-mix(in srgb,var(--warn,#d6a35e) 9%,transparent)}
