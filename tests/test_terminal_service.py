@@ -1,5 +1,5 @@
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 import pytest
 from server.terminal import service, analytics, cbu
 
@@ -186,8 +186,10 @@ def test_screener_respects_catalog_visibility_and_newer_quotes(monkeypatch):
     monkeypatch.setattr(service.organization,'filing_org_types',lambda stocks:{})
     monkeypatch.setattr(company_imports,'approved_metadata_map',lambda:{'AGBA':{'catalog_visible':0}})
     assert [r['ticker'] for r in service.universe()]==['HMKB']
-    monkeypatch.setattr(market,'get_all_listings',lambda:{'AGBA':{'last_price':10,'last_trade_date':'2026-09-01'}})
-    monkeypatch.setattr(market,'get_all_quotes',lambda:{'UZ1':{'close_price':12,'trade_date':'2026-10-01'}})
+    # Counted from today: a price of a fixed date grows too old to be used.
+    ago=lambda days:(date.today()-timedelta(days=days)).isoformat()
+    monkeypatch.setattr(market,'get_all_listings',lambda:{'AGBA':{'last_price':10,'last_trade_date':ago(31)}})
+    monkeypatch.setattr(market,'get_all_quotes',lambda:{'UZ1':{'close_price':12,'trade_date':ago(1)}})
     assert service.market_context()['AGBA']['price']==12
 
 

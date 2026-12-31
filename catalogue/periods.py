@@ -111,7 +111,7 @@ def _is_future_period(year: int | None, quarter: int | None,
     if not 1 <= q <= 4:
         return False  # corrupt quarter, excluded by its own rule
     end_month, end_day = ((3, 31), (6, 30), (9, 30), (12, 31))[q - 1]
-    return date(int(year), end_month, end_day) > today
+    return date(int(year), end_month, end_day) >= today  # its last day is still part of it
 
 
 def _latest_complete_fiscal_year() -> int:

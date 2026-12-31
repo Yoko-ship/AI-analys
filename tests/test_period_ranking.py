@@ -7,7 +7,7 @@ lived, and until now they had no test coverage at all.
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -196,6 +196,13 @@ class TestFuturePeriodsAreRefusedAtTheWriteBoundary:
         current = datetime.now(timezone.utc).year
         assert catalogue_financial_store.bulk_upsert_financials([self._row("AAA", current, 0, 999.0)]) == 0
         assert catalogue_snapshots.get_all_financials() == {}
+
+    @pytest.mark.parametrize("quarter, last_day", enumerate([(3, 31), (6, 30), (9, 30), (12, 31)], 1))
+    def test_a_quarter_is_over_only_after_its_last_day(self, quarter, last_day) -> None:
+        # On 31.12.2026 a row stamped 2026 Q4 was let in on the quarter's own last day.
+        last = date(2026, *last_day)
+        assert catalogue_periods._is_future_period(2026, quarter, last) is True
+        assert catalogue_periods._is_future_period(2026, quarter, last + timedelta(days=1)) is False
 
     def test_a_completed_period_is_stored(self, catalog) -> None:
         last_fy = catalogue_periods._latest_complete_fiscal_year()
