@@ -75,6 +75,30 @@ def test_reader_quote_timestamp_is_the_newest_successful_price_read(monkeypatch,
     assert asyncio.run(routes.api_market_trade_stats())["quotes_refreshed_at"] == expected
 
 
+@pytest.mark.parametrize("prefix", ["/api", "/api/v2"])
+@pytest.mark.parametrize("facts, expected", [
+    ([{"field": "quotes_last_run", "value_text": "2026-12-28 04:30:00"},
+      {"field": "live_prints_last_run", "value_text": "2026-12-28 11:04:00"}], "2026-12-28T11:04:00Z"),
+    ([{"field": "last_run", "value_text": "2026-12-28T11:30:00+00:00"}], None),
+])
+def test_the_footer_reads_the_board_headers_own_quote_time_without_an_account(monkeypatch, prefix, facts, expected):
+    # The footer of every page states when the prices were read. It must be the board's
+    # moment, and one timestamp must not cost a read of every security's statistics.
+    from fastapi.testclient import TestClient
+    import api
+    from server.market import routes
+
+    monkeypatch.setattr(routes.catalogue_facts, "get_facts", lambda *args: facts)
+    monkeypatch.setattr(catalogue_market_store, "get_all_trade_stats", lambda: {})
+    board = asyncio.run(routes.api_market_trade_stats())["quotes_refreshed_at"]
+    monkeypatch.setattr(catalogue_market_store, "get_all_trade_stats", lambda: pytest.fail("read the statistics"))
+    response = TestClient(api.app).get(prefix + "/market/quotes-time")
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "quotes_refreshed_at": expected}
+    assert board == expected
+    assert int(response.headers["x-max-age"]) > 0
+
+
 class TestTradeStatsAreMonotonic:
     def test_a_newer_session_replaces_the_stored_one(self, catalog_db) -> None:
         catalogue_market_store.bulk_upsert_trade_stats([_row("20260716", 251245.59, 6)])

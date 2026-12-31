@@ -972,6 +972,9 @@ html[data-theme="dark"] .market-layout .market-table th {
   background: var(--surface-2);
 }
 
+/* A share that did not trade in the latest session: its price and the words for its move. */
+.market-layout .market-table td.market-idle { color: var(--muted); font-weight: 500; }
+
 .market-layout .market-table td span {
   margin-top: 3px;
   font-size: 12.5px;

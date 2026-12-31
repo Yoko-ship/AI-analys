@@ -9,7 +9,7 @@ import { FigureInfo, TermInfo } from "../../shared/TermInfo.jsx";
 import { explainMetric, hasExplanation, metricName } from "../../lib/metricCalculation.js";
 import { balanceStands, filedDisplay, filedTitle, markedDisplay } from "../../lib/metricMarks.js";
 import { formatMarketNumber, formatRatio } from "../../shared/format.jsx";
-import { topLineField, finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay } from "../../lib/valuation.js";
+import { topLineField, finFieldCoverage, finFieldPeriod, finPeriodCoverage, marketRowDay, normalizeMarketDay } from "../../lib/valuation.js";
 import { dealsTime, fromEarlierSession, largestTrade, marketVolumeShare, rangeTime } from "../../lib/marketVolume.js";
 import { MarketChangeBadge } from "../../shared/MarketChangeBadge.jsx";
 import { bankLiquidityReason, markedRatio, ratioCalculationDescription, ratioCalculationLabel, ratioUnavailableLabel } from './ratioCalculation.js';
@@ -144,10 +144,8 @@ export function createMarketCells({
   };
   const noSecLabel = r => r.isin ? "—" : noSecuritiesLabel(lang);
   const naLabel = () => lang === "ru" ? "н/п" : lang === "uz" ? "t/e" : "n/a";
-  const tsDate = r => {
-    const d = String(r.ts?.trade_date || "");
-    return /^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : null;
-  };
+  // One form for every date of the column; what is no date is shown as it came.
+  const writtenDay = value => value ? prettyDay(normalizeMarketDay(value) || value) : null;
   const neverTraded = r => !r.last_trade_date && !r.ts ? mt(lang, "noTrade") : "—";
   const finCell = (row, field, {
     naWhenTopLine = false,
@@ -222,6 +220,7 @@ export function createMarketCells({
       </td>;
   };
   const sessionChangeCell = row => {
+    if (row.noSessionTrade) return <td className="num market-idle market-no-trade">{mt(lang, "noSessionTrade")}</td>;
     const change = row.latestTradeChange;
     if (!change) {
       return <td className="num"><span className="cell-status">
@@ -298,7 +297,7 @@ export function createMarketCells({
   };
   const CELL_OF = {
     ...Object.fromEntries(TECHNICAL_KEYS.map(key => [key, row => technicalCell(row, key, technical, lang)])),
-    last: row => <td className="num">{(() => {
+    last: row => <td className={`num${row.noSessionTrade ? " market-idle" : ""}`}>{(() => {
         const p = marketDisplayPrice(row);
         return p == null ? "—" : formatMarketNumber(p, lang);
       })()}</td>,
@@ -428,8 +427,8 @@ export function createMarketCells({
     date: row => <td>
         {/* The live feed reports last_trade_date=null for some securities
             that did trade — the backfilled day stats carry the real date. */}
-        <strong>{row.last_trade_date || tsDate(row) || mt(lang, "noTrade")}</strong>
-        {row.close_date && <span>{mt(lang, "closeDate")} {row.close_date}</span>}
+        <strong>{writtenDay(row.last_trade_date) || writtenDay(row.ts?.trade_date) || mt(lang, "noTrade")}</strong>
+        {row.close_date && !row.noSessionTrade && <span>{mt(lang, "closeDate")} {writtenDay(row.close_date)}</span>}
       </td>,
     source: row => <td>
         {row.url ? <a className="market-source-link" href={safeHref(row.url)} target="_blank" rel="noreferrer">{mt(lang, "source")}</a> : "—"}

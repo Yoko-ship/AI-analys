@@ -35,7 +35,6 @@ export const LANDING_COPY = {
     startTitle: 'Начните с компании',
     startDescription: 'Найдите знакомое название на рынке и откройте его страницу. Там собраны история торгов, финансовые результаты и опубликованные отчёты.',
     session: 'Торги', openCompany: 'Открыть карточку',
-    backTop: 'Наверх', footer: 'Информация на платформе не является индивидуальной инвестиционной рекомендацией.',
     photoBy: 'Фото Регистана:', photoChanged: 'кадрировано и затемнено.', dayPhotoChanged: 'кадрировано, небо продлено вверх.', stampBy: 'Марка:', stampSource: 'Почта СССР, 1983', publicDomain: 'общественное достояние.',
   },
   en: {
@@ -68,7 +67,6 @@ export const LANDING_COPY = {
     startTitle: 'Start with a company',
     startDescription: 'Find a familiar name on the market and open its page. You’ll find its trading history, financial results and published reports there.',
     session: 'Trading on', openCompany: 'Open company',
-    backTop: 'Back to top', footer: 'Information on this platform is not personal investment advice.',
     photoBy: 'Registan photo:', photoChanged: 'cropped and darkened.', dayPhotoChanged: 'cropped, sky extended upwards.', stampBy: 'Stamp:', stampSource: 'USSR Post, 1983', publicDomain: 'public domain.',
   },
   uz: {
@@ -101,7 +99,6 @@ export const LANDING_COPY = {
     startTitle: 'Kompaniyadan boshlang',
     startDescription: 'Bozordan tanish nomni topib, uning sahifasini oching. U yerda savdo tarixi, moliyaviy natijalar va e’lon qilingan hisobotlar jamlangan.',
     session: 'Savdolar', openCompany: 'Kompaniyani ochish',
-    backTop: 'Yuqoriga', footer: 'Platformadagi ma’lumotlar shaxsiy investitsiya tavsiyasi emas.',
     photoBy: 'Registon surati:', photoChanged: 'kesilgan va qoraytirilgan.', dayPhotoChanged: 'kesilgan, osmon yuqoriga davom ettirilgan.', stampBy: 'Marka:', stampSource: 'SSSR pochtasi, 1983', publicDomain: 'ommaviy mulk.',
   },
 };

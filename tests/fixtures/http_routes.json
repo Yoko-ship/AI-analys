@@ -1310,6 +1310,14 @@
     ]
   },
   {
+    "path": "/api/market/quotes-time",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_quotes_time",
+    "dependencies": []
+  },
+  {
     "path": "/api/market/trade-stats",
     "methods": [
       "GET"
@@ -3602,6 +3610,14 @@
     "dependencies": [
       "_require_reader"
     ]
+  },
+  {
+    "path": "/api/v2/market/quotes-time",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_market_quotes_time__v2",
+    "dependencies": []
   },
   {
     "path": "/api/v2/market/trade-stats",

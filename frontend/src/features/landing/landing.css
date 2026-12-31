@@ -334,12 +334,11 @@ html[data-theme="light"] .landing-view { --ln-up: #08734f; --ln-down: #b93835; -
 .landing-start .landing-card .landing-button { margin: 0; }
 
 .landing-footer { position: relative; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; padding: 32px var(--ln-pad) calc(32px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ln-line); background: var(--ln-night); color: var(--ln-muted); font-size: 14px; }
-.landing-footer strong { color: var(--ln-text); font: 600 15px var(--ln-display); }
-.landing-footer > a { position: relative; margin-left: auto; color: var(--ln-text); }
-.landing-footer > a::after { content: ""; position: absolute; inset: -11px; }
 .landing-footer small { flex-basis: 100%; font-size: 12px; line-height: 1.9; }
 .landing-footer small a { text-decoration: underline; text-underline-offset: 3px; }
 .landing-footer a:hover { color: var(--ln-text); }
+/* The night photo behind the page must not show as a strip above the site's footer. */
+.app-shell:has(.landing-view) > .site-footer { margin-top: 0; }
 
 @media (max-width: 900px) {
   .landing-khwarizmi { grid-template-columns: 1fr; gap: 36px; min-height: 0; }

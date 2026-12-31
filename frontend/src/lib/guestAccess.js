@@ -10,7 +10,7 @@ const RENEW_BEFORE_MS = 86_400_000;
 // connection, 429, 5xx) is temporary and leaves reading open to ask again.
 const REFUSED = new Set([401, 403, 404, 405, 410]);
 // What the server answers to anyone: these reads need no pass and ask for none.
-const OPEN_PATHS = /^\/api\/(auth\/|campaigns\/|landing$|config$)/;
+const OPEN_PATHS = /^\/api\/(auth\/|campaigns\/|landing$|config$|market\/quotes-time$)/;
 const WRAPPED = Symbol.for("uzstock.guestAccess");
 
 // Screens that show market data only. A screen missing from this list asks for

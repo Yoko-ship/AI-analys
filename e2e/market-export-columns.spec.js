@@ -97,7 +97,7 @@ for (const admin of [false, true]) test(`incomplete trade statistics stay off th
   await expect(page.getByText(/сохранены данные с прежней датой/)).toHaveCount(0);
   const stock = page.locator(".market-table tbody tr").filter({ hasText: "UZMK" });
   await expect(stock).toContainText(/8\s*640/);
-  await expect(stock).toContainText("2026-11-05");
+  await expect(stock).toContainText("05.11.2026");
   await expect(page.locator(".market-table tbody tr")).toHaveCount(2);
   await page.getByRole("button", { name: "Карта", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -145,24 +145,29 @@ for (const width of [1024, 1440, 2512]) {
   });
 }
 
-test("daily changes show each stock's latest traded session and export its real move", async ({ page }) => {
+test("daily changes belong to the latest session, on the screen and in the file", async ({ page }) => {
   const quotes = [
     { ...row("IPTB", 6.51, 6.61, 43157008.81), last_trade_date: "2026-11-19" },
     { ...row("UQEQ", 70000, 75000, 70000), last_trade_date: "2026-11-18", close_date: "2026-11-16" },
     { ...row("TRSBP", 164500, 164500, 164500), last_trade_date: "2026-11-18", close_date: "2026-11-17" },
-    { ...row("FIRST", 100, null, 100), last_trade_date: "2026-11-17" },
+    { ...row("FIRST", 100, null, 100), last_trade_date: "2026-11-19" },
+    // Specification of 28.12.2026, check 12.
+    { ...row("ORFI", 573.95, 1250, 1e6), last_trade_date: "2021-07-27", close_date: "2016-10-07" },
   ];
-  await openBoard(page, ["change"], null, null, quotes);
-  const changeCell = ticker => page.locator(".market-table tbody tr").filter({hasText: ticker}).locator("td:not(.market-row-actions)").last();
-  await expect(changeCell("UQEQ")).toContainText(/-6,67%.*-5\s?000/);
-  await expect(changeCell("UQEQ")).toContainText("18.11.2026");
-  await expect(changeCell("TRSBP")).toContainText("0%");
-  await expect(changeCell("TRSBP")).toContainText("18.11.2026");
-  await expect(changeCell("FIRST")).toContainText("Нет данных для сравнения");
-  await expect(changeCell("IPTB")).toContainText("-1,51%");
-  const csv = await exportedTable(page);
-  expect(csv.find(([ticker]) => ticker === "UQEQ").at(-1)).toBe("-6,67");
-  expect(csv.find(([ticker]) => ticker === "TRSBP").at(-1)).toBe("0");
+  await openBoard(page, ["change", "date"], null, null, quotes);
+  const line = ticker => page.locator(".market-table tbody tr").filter({hasText: ticker});
+  for (const ticker of ["UQEQ", "TRSBP", "ORFI"]) {
+    await expect(line(ticker)).toContainText("нет сделок");
+    await expect(line(ticker)).not.toContainText(/%|закр\./);
+  }
+  await expect(line("FIRST")).toContainText("Нет данных для сравнения");
+  await expect(line("IPTB")).toContainText("-1,51%");
+  const [header, ...csv] = await exportedTable(page);
+  const change = header.findIndex(label => label.startsWith("Изм.")), date = header.indexOf("Дата сделки");
+  const cells = ticker => { const found = csv.find(([name]) => name === ticker); return [found[change], found[date]]; };
+  expect(cells("IPTB")).toEqual(["-1,51", "19.11.2026"]);
+  expect(cells("UQEQ")).toEqual(["", "18.11.2026"]);
+  expect(cells("ORFI")).toEqual(["", "27.07.2021"]);
 });
 
 test("BECMP confirmed last trade does not fill unverified session fields", async ({page}) => {
@@ -170,7 +175,7 @@ test("BECMP confirmed last trade does not fill unverified session fields", async
     last_trade_date: "2026-11-30", last_trade_only: true, trade_count: null, quantity: null};
   await openBoard(page, ["date", "open", "high", "low", "volume"], null, null, [stock]);
   const cells = page.locator(".market-table tbody tr").first().locator("td");
-  await expect(cells.filter({hasText: "2026-11-30"})).toHaveCount(1);
+  await expect(cells.filter({hasText: "30.11.2026"})).toHaveCount(1);
   await expect(cells.filter({hasText: /35\s*200/})).toHaveCount(1);
 });
 

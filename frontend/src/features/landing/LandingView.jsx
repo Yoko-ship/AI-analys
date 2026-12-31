@@ -126,8 +126,8 @@ function LandingPage({ language, onNavigate, onOpenCompany, onOpenNews, market, 
       </section>
     </div>
 
+    {/* The licences ask for these; the site's own footer follows (shared/SiteFooter.jsx). */}
     <footer className="landing-footer">
-      <strong>UZStock</strong><p>{copy.footer}</p><a href="#landing-top">{copy.backTop}</a>
       <small>
         <span className="landing-credit-night">{copy.photoBy} <a href={PHOTO} target="_blank" rel="noopener noreferrer">Benjamin Goetzinger</a>, <a href={LICENCE} target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>, {copy.photoChanged}</span>
         <span className="landing-credit-day">{copy.photoBy} <a href={DAY_PHOTO} target="_blank" rel="noopener noreferrer">Bernard Gagnon</a>, <a href={CC0} target="_blank" rel="noopener noreferrer">CC0</a>, {copy.dayPhotoChanged}</span>

@@ -401,7 +401,7 @@ memberTest("module routing preserves hidden workspace redirects and the bonds al
     await expect(page.getByRole("heading", { name: /Большая картина\.\s*За каждой\s*компанией\./, level: 1 })).toBeVisible();
   }
   await page.goto("/bonds");
-  await expect(page).toHaveURL(/\/market$/);
+  await expect(page).toHaveURL(/\/market\?type=bond$/);
   await expect(page.locator(".bonds-head")).toBeVisible();
 });
 

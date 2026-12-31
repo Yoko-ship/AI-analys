@@ -2,6 +2,7 @@ import React from "react";
 import { rankedMultiple } from "../../lib/metricMarks.js";
 import { marketDisplayPrice } from "../../shared/marketModel.jsx";
 import { prepareMarketRows } from "../../lib/marketData.js";
+import { marketSession, missedSession } from "../../lib/marketSession.js";
 import {groupMarketIndustries, matchesMarketIndustry} from '../../lib/marketIndustries.js';
 export function useMarketRows({
   changes,
@@ -129,11 +130,19 @@ export function useMarketRows({
     // Table sorting, direction filters and CSV all consume the displayed move.
     // Market summaries and heatmaps below still consume session-aligned rows.
     const tableRows = byClass.filter(r => isDormant(r) === inactiveOnly);
-    const prepared = windowed ? tableRows : tableRows.map(row => ({
-      ...row,
-      changeValue: row.latestTradeChange?.value ?? null,
-      changePercent: row.latestTradeChange?.percent ?? null,
-    }));
+    // A share that did not trade in the market's latest session has no move of that
+    // session to show, sort, filter or export: ORFI led the falls in 2026 with −54 %
+    // from 2021. The day is the whole market's, whatever the table is narrowed to.
+    const sessionDay = marketSession(preparedEnriched.filter(r => !isDormant(r))).day;
+    const prepared = tableRows.map(row => {
+      const noSessionTrade = missedSession(row, sessionDay);
+      return windowed ? {...row, noSessionTrade} : {
+        ...row,
+        noSessionTrade,
+        changeValue: noSessionTrade ? null : row.latestTradeChange?.value ?? null,
+        changePercent: noSessionTrade ? null : row.latestTradeChange?.percent ?? null,
+      };
+    });
     const mapRows = byClass.filter(r => !isDormant(r));
     const periodMapRows = mapRows;
     // Share-class and inactive toggles must not silently widen an industry

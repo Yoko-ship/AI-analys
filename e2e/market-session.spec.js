@@ -139,6 +139,73 @@ test('a suggestion never passes an old move off as this session\'s', async ({pag
   await expect(options(page).first().locator('.tone-danger')).toHaveText('-1,41%');
 });
 
+// Specification of 28.12.2026: an old move read as today's fall (ORFI, −54,08 % from 27.07.2021).
+const line = (page, ticker) => page.locator('.market-table-wrap tbody tr', {has:page.locator(`.market-ticker-btn[data-track-ticker="${ticker}"]`)});
+const openIdle = async (page, rows = [...named, quiet, stale]) => {
+  await openBoard(page, ['change','date'], null, refreshed, rows);
+  await expect(thread(page, 'UZTL')).toBeVisible();
+};
+
+test('a share with no trade in the latest session says so instead of an old fall', async ({page}) => {
+  await openIdle(page);
+  await expect(line(page, 'ORFI')).toContainText(/573,95/);
+  await expect(line(page, 'ORFI')).toContainText('нет сделок');
+  await expect(line(page, 'ORFI')).toContainText('27.07.2021');
+  await expect(line(page, 'ORFI')).not.toContainText(/%|-676|закр\.|2021-07/);
+  await expect(line(page, 'ORFI').locator('.market-change-badge, .tone-danger')).toHaveCount(0);
+  // Its price is grey, a traded share's is not.
+  const ink = locator => locator.evaluate(el => getComputedStyle(el).color);
+  const price = ticker => line(page, ticker).locator('td.num').first();
+  expect(await ink(price('ORFI'))).toBe(await ink(line(page, 'ORFI').locator('.market-no-trade')));
+  expect(await ink(price('ORFI'))).not.toBe(await ink(price('UZTL')));
+  await expect(line(page, 'UZTL')).toContainText('-1,41%');
+  await expect(line(page, 'UZTL')).toContainText('16.12.2026');
+  await expect(line(page, 'UZTL')).toContainText('закр. 15.12.2026');
+});
+
+test('shares with no trade stand last in both orders, the latest traded first', async ({page}) => {
+  // GONE has no known change, yet it traded: it stays above those that did not.
+  await openIdle(page, [stale, quiet, ...named, traded('GONE', 100, null, 1e6, {close_date:null})]);
+  const head = page.locator('th[data-sort-key="change"]').getByText('Изм.').first();
+  const orders = [];
+  for (let i = 0; i < 2; i += 1) {
+    await head.click();
+    await expect(page.locator('th[data-sort-key="change"]').first()).toHaveAttribute('aria-sort', /ascending|descending/);
+    orders.push(await tickers(page).allInnerTexts());
+    expect(orders[i].slice(-3)).toEqual(['GONE', 'QUIET', 'ORFI']);
+  }
+  expect(orders[0].slice(0, 4)).toEqual([...orders[1].slice(0, 4)].reverse());
+});
+
+test('over a period the change of a share that has not traded lately is shown as before', async ({page}) => {
+  await openIdle(page);
+  await page.route('**/api/market/changes', route => route.fulfill({json:{ok:true, changes:{
+    ORFI:{'1m':{pct:-12.5, from:'20261116'}}, UZTL:{'1m':{pct:3.1, from:'20261116'}}}}}));
+  await page.evaluate(() => localStorage.setItem('uz_market_change_period', '1m'));
+  await page.reload();
+  await expect(line(page, 'ORFI').locator('.market-change-pct')).toHaveText('-12,5%');
+  await expect(line(page, 'ORFI')).not.toContainText('нет сделок');
+  await expect(line(page, 'ORFI')).toContainText('27.07.2021');
+});
+
+test('on a day off the latest session still shows its moves', async ({page}) => {
+  // 16.12.2026 was the last session; the reader comes on Sunday the 20th.
+  await page.clock.setFixedTime(new Date('2026-12-20T09:00:00Z'));
+  await openIdle(page);
+  await expect(line(page, 'UZTL')).toContainText('-1,41%');
+  await expect(line(page, 'HMKB')).toContainText('0%');
+  await expect(page.locator('.market-no-trade')).toHaveCount(2);
+});
+
+test('the session is the market\'s, whatever class of shares the table is narrowed to', async ({page}) => {
+  // Preferred shares last traded a day before the ordinary ones did.
+  await openIdle(page, [...named, {...row('ORFIP', 640, 650, 1e6), share_type:'preferred', is_preferred:true, last_trade_date:'2026-12-15', close_date:'2026-12-14'}]);
+  await page.getByRole('button', {name:'Привилегированные', exact:true}).click();
+  await expect(tickers(page)).toHaveCount(2);
+  await expect(line(page, 'ORFIP')).toContainText('нет сделок');
+  await expect(line(page, 'UZTLP')).toContainText('+5,67%');
+});
+
 test('the search key works on a Russian keyboard, where it types a dot', async ({page}) => {
   await openMany(page);
   await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'.', code:'Slash', bubbles:true, cancelable:true})));
@@ -160,7 +227,8 @@ for (const width of [360,375,390,393,430]) test(`a phone ${width}px wide reads t
   }));
   expect(Math.min(...clear)).toBeGreaterThanOrEqual(0);
   // The pinned copy of the header keeps every label and control inside its own column.
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  // Under the site's footer the board is out of sight, and its header with it.
+  await page.locator('.market-table-wrap tbody tr').last().evaluate(el => window.scrollTo(0, scrollY + el.getBoundingClientRect().top - 220));
   const pinned = page.locator('.market-sticky-head th[data-sort-key="last"], .market-sticky-head th[data-sort-key="change"]');
   await expect(pinned).toHaveCount(2);
   expect(await pinned.evaluateAll(all => all.every(th => [...th.querySelectorAll('.market-th-inner > *')].filter(el => el.offsetWidth).every(el =>

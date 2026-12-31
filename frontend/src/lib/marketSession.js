@@ -5,7 +5,7 @@ import { roundedDisplayValue } from "./format.js";
 import { uzbekDay } from "./dayMonth.js";
 import { listingMatcher } from "./listingSearch.js";
 import { marketTone } from "./marketData.js";
-import { marketRowDay } from "./valuation.js";
+import { marketRowDay, normalizeMarketDay } from "./valuation.js";
 
 /** Only securities with auction trades count: a row can also carry a newer day
  * because of a negotiated deal, and its turnover then belongs to another session. */
@@ -37,6 +37,13 @@ export function marketSession(rows) {
     day, securities, turnover: total("turnover"), trades: total("trades"),
     advancers: having("good"), decliners: having("danger"),
   };
+}
+
+/** Whether a share's last trade is older than the latest session. Compared with the
+ * session, not with today: on a day off nothing has traded «today». Unknown is not older. */
+export function missedSession(row, sessionDay) {
+  const own = normalizeMarketDay(row.last_trade_date) || marketRowDay(row);
+  return Boolean(sessionDay && own && own < sessionDay);
 }
 
 const DOWN = [224, 128, 111], FLAT = [74, 64, 98], UP = [60, 194, 178], UNKNOWN = [78, 76, 84];

@@ -75,7 +75,8 @@ function pathToView(pathname) {
     return { view: "bond", ticker: decodeURIComponent(clean.slice("/bond/".length)), newsId: null };
   }
   // The bonds list is the market page's own «Облигации» segment, not a page of
-  // its own — an old /bonds link lands on the board with that segment selected.
+  // its own — an old /bonds link lands on the board with that segment selected
+  // (settleBondsAddress in lib/marketAddress.js).
   if (clean === "/bonds") {
     return { view: "market", ticker: null, newsId: null };
   }

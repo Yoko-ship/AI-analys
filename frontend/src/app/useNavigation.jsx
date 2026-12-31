@@ -6,6 +6,7 @@ import { applyPageTitle } from "./pageTitle.js";
 import { markNavigation } from "../lib/historyReturn.js";
 import { moveTo, trackScrollPlaces } from "../lib/scrollPlace.js";
 import { changePage, trackPresses } from "./pageTransition.js";
+import { settleBondsAddress } from "../lib/marketAddress.js";
 
 // A corporate disclosure and a day of the calendar are pages of their own that
 // the news keeps in the query string. Its tabs are not: they switch what stands
@@ -27,7 +28,10 @@ export function useNavigation({ language } = {}) {
   const languageRef = useRef(language);
   languageRef.current = language;
 
-  const [activeView, setActiveViewState] = useState(() => pathToView(window.location.pathname).view);
+  const [activeView, setActiveViewState] = useState(() => {
+    settleBondsAddress();
+    return pathToView(window.location.pathname).view;
+  });
   const [companyTicker, setCompanyTickerState] = useState(() => pathToView(window.location.pathname).ticker);
   const [newsId, setNewsIdState] = useState(() => pathToView(window.location.pathname).newsId);
 
@@ -192,6 +196,17 @@ export function useNavigation({ language } = {}) {
     if (activeView === "news") window.dispatchEvent(new PopStateEvent("popstate"));
     else setActiveView("news");
   };
+  // A plain press on a footer link. Another page reads its address as it opens, at its
+  // top. The one on screen is told of a new query (a tab of the news) and goes up. The
+  // page being left is not told: it would write its own settings into the new address.
+  const openAddress = (path) => {
+    const target = localizedPath(path, languageRef.current);
+    if (window.location.pathname + window.location.search !== target) window.history.pushState({}, "", target);
+    const { view } = pathToView(window.location.pathname);
+    if (view !== activeView) { setActiveView(view); return; }
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    moveTo(0);
+  };
   /** An empty comparison that asks for its two shares, for «Сравнить две бумаги». */
   const openNewComparison = React.useCallback(() => {
     window.history.pushState({ view: "companyCompare" }, "", localizedPath("/compare?companies=&choose=2", languageRef.current));
@@ -202,5 +217,5 @@ export function useNavigation({ language } = {}) {
     window.history.pushState({view:'market'},'',localizedPath(`/market?screener=${encodeURIComponent(id)}`,languageRef.current));
     setActiveView('market');
   };
-  return { openNewComparison, openSavedScreener, activeView, adminSection, backToNewsCalendar, openNewsTab, chartState, companyTicker, newsId, openAnnouncementArticle, openBondPage, openChartPage, openCompanyPage, openNewsArticle, prevView, setActiveView, setAdminSection };
+  return { openAddress, openNewComparison, openSavedScreener, activeView, adminSection, backToNewsCalendar, openNewsTab, chartState, companyTicker, newsId, openAnnouncementArticle, openBondPage, openChartPage, openCompanyPage, openNewsArticle, prevView, setActiveView, setAdminSection };
 }

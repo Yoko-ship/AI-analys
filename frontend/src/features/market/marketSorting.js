@@ -123,6 +123,13 @@ export function sortMarketRows({
     } of sortKeys) {
       const acc = sortAccessors[key];
       if (!acc) continue;
+      // No trade in the session is no place in its ranking, in either direction.
+      if (key === "change" && changePeriod === "1d" && (a.noSessionTrade || b.noSessionTrade)) {
+        const placed = Number(Boolean(a.noSessionTrade)) - Number(Boolean(b.noSessionTrade))
+          || (marketRowDay(b) || "").localeCompare(marketRowDay(a) || "");
+        if (placed) return placed;
+        continue;
+      }
       const av = acc(a), bv = acc(b);
       const c = (SESSION_ACTIVITY.has(key) && compareSessionActivity(a, b, av, bv, boardDay))
         || compareSortValues(av, bv, dir);

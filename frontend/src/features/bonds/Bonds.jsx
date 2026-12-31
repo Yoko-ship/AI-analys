@@ -5,6 +5,7 @@ import { normalizeLanguage } from "../../shared/i18n.jsx";
 import React from "react";
 import BondPaymentCalendar from "./BondPaymentCalendar.jsx";
 import { TermInfo } from "../../shared/TermInfo.jsx";
+import { ListEnd } from "../../shared/ListEnd.jsx";
 
 import { marketTone } from "../../lib/marketData.js";
 import { mt } from "../../shared/marketCopy.jsx";
@@ -406,6 +407,8 @@ function BondsView({ language, onOpenBond, embedded = false }) {
               </tbody>
             </table>
           </div>
+          {sorted.length ? <ListEnd language={lang} kind="bonds" shown={sorted.length} total={sorted.length} filtered={Boolean(q || term || freqFilter || coverFilter)} />
+            : <div className="market-empty-cell" role="status"><p>{mt(lang, "empty")}</p></div>}
           <p className="muted bondsec-note">
             {t("Клик по строке открывает карточку выпуска. Прочерк означает, что поле не раскрыто ни одним публичным источником",
                "Qator ustiga bosish chiqarilish kartochkasini ochadi. Chiziq — maydon hech bir ochiq manbada e'lon qilinmagan",

@@ -39,8 +39,8 @@ for (const width of [1280,390]) test(`returning to an open market tab loads coll
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await expect(companyRow(page,'UZMK')).toContainText(/8\s*700/);
-  await expect(companyRow(page,'UZMK')).toContainText('2026-11-27');
-  await expect(companyRow(page,'UZML')).toContainText('2026-11-26');
+  await expect(companyRow(page,'UZMK')).toContainText('27.11.2026');
+  await expect(companyRow(page,'UZML')).toContainText('26.11.2026');
   await expect(companyRow(page,'UZML')).toContainText(/35\s*900/);
   expect(reads).toBe(1);
   expect(errors).toEqual([]);

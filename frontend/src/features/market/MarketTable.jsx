@@ -3,6 +3,7 @@ import { mt } from "../../shared/marketCopy.jsx";
 import { CompanyPreviewProvider } from "./CompanyPreview.jsx";
 import { MarketRow } from "./MarketRow.jsx";
 import { useProgressiveCount } from "../../shared/useProgressiveCount.js";
+import { ListEnd } from "../../shared/ListEnd.jsx";
 import { RowSkeleton } from "../../shared/PageSkeleton.jsx";
 import { MarketLoadError } from "./MarketLoadError.jsx";
 const EMPTY_SECURITY = {};
@@ -102,7 +103,7 @@ export function MarketTable({
     stats={stats}
   /> : <>
           {inactiveOnly && <p className="market-dormant-note">
-              {lang === "en" ? "These securities last traded over 90 days ago. Prices and daily changes refer to each security’s last trading session. The market capitalisation above excludes these securities." : lang === "uz" ? "Bu qimmatli qog‘ozlar oxirgi marta 90 kundan ko‘proq vaqt oldin sotilgan. Narx va kunlik o‘zgarish har bir qog‘ozning oxirgi savdo sessiyasiga tegishli. Yuqoridagi bozor kapitallashuviga ular kiritilmagan." : "Эти бумаги торговались более 90 дней назад. Цена и дневное изменение указаны за последнюю сессию каждой бумаги. Капитализация рынка выше рассчитана без этих бумаг."}
+              {lang === "en" ? "These securities last traded over 90 days ago. Each price is from the security’s own last trading session. The market capitalisation above excludes these securities." : lang === "uz" ? "Bu qimmatli qog‘ozlar oxirgi marta 90 kundan ko‘proq vaqt oldin sotilgan. Narx har bir qog‘ozning oxirgi savdo sessiyasiga tegishli. Yuqoridagi bozor kapitallashuviga ular kiritilmagan." : "Эти бумаги торговались более 90 дней назад. Цена указана за последнюю сессию каждой бумаги. Капитализация рынка выше рассчитана без этих бумаг."}
             </p>}
           <div className="market-table-wrap" ref={wrapRef}>
             <table className="market-table">
@@ -120,6 +121,7 @@ export function MarketTable({
           </div>
           {drag && <p className="sr-only" role="status">{dragSaid}</p>}
           {more && <div ref={sentinel} aria-hidden="true" />}
+          {!waiting && <ListEnd language={lang} shown={drawn} total={visibleRows.length} filtered={filtered} />}
           {(waiting || !visibleRows.length) && <div className="market-empty-cell" role="status">
             <p>{waiting ? mt(lang,'loading') : favOnly ? lang === "en" ? "No favorites yet — tap ☆ next to a company to track it." : lang === "uz" ? "Hali tanlanganlar yo'q — kuzatish uchun kompaniya yonidagi ☆ ni bosing." : "Пока нет избранного — нажмите ☆ рядом с компанией, чтобы следить за ней." : inactiveOnly ? lang === "en" ? "No dormant listing matches the current filters." : lang === "uz" ? "Joriy filtrlarga mos keladigan faol bo'lmagan qog'oz yo'q." : "Под текущие фильтры не попала ни одна неактивная бумага." : mt(lang,'empty')}</p>
             {waiting && <RowSkeleton />}

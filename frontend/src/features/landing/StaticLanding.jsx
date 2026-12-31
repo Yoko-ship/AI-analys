@@ -7,6 +7,7 @@ import textLatin from '../../assets/fonts/onest-latin-400.woff2';
 import { BrandIcon } from '../../shared/BrandIcon.jsx';
 import { t } from '../../shared/i18n.jsx';
 import { mt } from '../../shared/marketCopy.jsx';
+import { SiteFooter } from '../../shared/SiteFooter.jsx';
 import { localizedPath } from '../../lib/languagePath.js';
 import { LandingView } from './LandingView.jsx';
 import { StaticThemeSwitch } from '../../app/ThemeSwitch.jsx';
@@ -64,6 +65,7 @@ export function StaticLanding({ language }) {
         </div>
       </header>
       <main className="content"><LandingView language={language} /></main>
+      <SiteFooter language={language} />
     </div>
   </div>;
 }

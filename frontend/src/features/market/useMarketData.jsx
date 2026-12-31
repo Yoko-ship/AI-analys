@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { mt } from "../../shared/marketCopy.jsx";
-import { splitLanguagePath } from "../../lib/languagePath.js";
+import { addressedMarketType, marketAddress } from "../../lib/marketAddress.js";
 import { requestMarketData } from "../../lib/marketStartup.js";
+import { isNativeApp } from "../../lib/nativeApp.js";
+
+// The screens that load the board's trade statistics, and the quote time with them.
+const STATS_VIEWS = new Set(["issuers", "market", "heatmap", "company", "chart", "main", "watchlist"]);
+const nativeApp = isNativeApp();
 
 export function useMarketData({ toasts: toastsModule, preferences: preferencesModule, session: sessionModule, navigation: navigationModule }) {
   const { addToast } = toastsModule;
@@ -23,8 +28,38 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
 
   const [marketMeta, setMarketMeta] = useState({ updated_at: null, count: 0 });
 
-  const [marketType, setMarketType] = useState(() => (
-    splitLanguagePath(window.location.pathname).path.replace(/\/+$/, "") === "/bonds" ? "bond" : "stock"));
+  const [marketType, setMarketType] = useState(() => addressedMarketType(window.location) || "stock");
+  useEffect(() => {
+    // Back, Forward and a link name the segment; a class of shares chosen on the board
+    // is not in the address, so an address of shares leaves it alone.
+    const read = () => {
+      const named = addressedMarketType(window.location);
+      if (named) setMarketType(type => (named === "bond" || type === "bond" ? named : type));
+    };
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, []);
+  useEffect(() => {
+    // After useNavigation has written the page's own address (App calls it first).
+    const { location, history } = window;
+    const named = addressedMarketType(location);
+    if (activeView !== "market" || !named || (named === "bond") === (marketType === "bond")) return;
+    history.replaceState(history.state, "", marketAddress(location, marketType));
+  }, [activeView, marketType]);
+
+  // The footer's quote time. Where the board's figures are loaded it is the very value
+  // the board's header shows; the other pages ask for the time alone.
+  const boardStats = canRead && STATS_VIEWS.has(activeView);
+  const [askedQuotesAt, setAskedQuotesAt] = useState(null);
+  const asksQuotesAt = !nativeApp && !boardStats && activeView !== "admin" && !sessionModule.checking;
+  useEffect(() => {
+    if (!asksQuotesAt) return undefined;
+    let open = true;
+    requestMarketData("/api/market/quotes-time").then(r => (r.ok ? r.json() : null))
+      .then(data => { if (open) setAskedQuotesAt(data?.quotes_refreshed_at || null); })
+      .catch(() => { if (open) setAskedQuotesAt(null); });
+    return () => { open = false; };
+  }, [activeView, asksQuotesAt]);
 
   const [marketQuery, setMarketQuery] = useState("");
 
@@ -142,7 +177,7 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
       setMarketError(false);
       setMarketMessage(mt(language, "loading"));
     }
-    const needsStats = ["issuers", "market", "heatmap", "company", "chart", "main", "watchlist"].includes(activeView);
+    const needsStats = STATS_VIEWS.has(activeView);
     // Cold navigation starts independent reads together. A forced refresh waits
     // for new quotes before fetching their supplements, preserving freshness.
     const statsRequest = needsStats && !refresh ? loadTradeStats() : null;
@@ -198,6 +233,7 @@ export function useMarketData({ toasts: toastsModule, preferences: preferencesMo
   };
   return { marketLoadVersion, catalogStatus, companies: canRead ? companies : [], loadMarketStocks,
     marketFinancials: canRead ? marketFinancials : {}, marketLoading, marketError, marketMessage, marketMeta,
+    quotesAt: boardStats ? marketMeta.refreshed_at || null : askedQuotesAt,
     marketQuery, marketRows: canRead ? marketRows : [], marketTradeStats: canRead ? marketTradeStats : {},
     marketType, resolveTicker, securitiesMap: canRead ? securitiesMap : {}, setMarketQuery, setMarketType };
 }

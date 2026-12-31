@@ -10,6 +10,7 @@ import { ct } from "../features/research/index.js";
 import { patternName } from "../lib/patterns.js";
 import { newsAlertText } from "../lib/newsAlert.js";
 import { DisclaimerNote } from "../shared/DisclaimerNote.jsx";
+import { SiteFooter } from "../shared/SiteFooter.jsx";
 import { RatingPrompt } from "../features/feedback/index.js";
 import { ToastStack, UndoToast } from "./toasts.jsx";
 import { CreateMenu } from "./CreateMenu.jsx";
@@ -18,6 +19,7 @@ import { AccountMenu } from "./AccountMenu.jsx";
 import { ThemeSwitch } from "./ThemeSwitch.jsx";
 import { useHeaderShrink } from "./useHeaderShrink.js";
 import { localizedPath } from "./routing.jsx";
+import { addressedMarketType } from "../lib/marketAddress.js";
 import { preloadTab } from "./usePreloadedTabs.js";
 import { isNativeApp, syncSystemBars } from "../lib/nativeApp.js";
 import { AppLanguagePill, AppMoreSheet, AppTabBar, OfflineNotice } from "./AppShell.jsx";
@@ -27,8 +29,8 @@ const nativeApp = isNativeApp();
 export function useShell({ session: sessionModule, preferences: preferencesModule, navigation: navigationModule, market: marketModule, notifications: notificationsModule, auth: authModule, toasts: toastsModule, onCreate }) {
   const { token, user, canAccessCatalog, canRead } = sessionModule;
   const { chosenTheme, language, setLanguage, setTheme, toggleTheme, theme } = preferencesModule;
-  const { activeView, returnView, setActiveView, openNewsTab } = navigationModule;
-  const { catalogStatus } = marketModule;
+  const { activeView, returnView, setActiveView, openNewsTab, openAddress } = navigationModule;
+  const { catalogStatus, quotesAt, setMarketType } = marketModule;
   const { setNotifOpen, notifCount, notifOpen, notifItems, updateNotificationState, openNotification } = notificationsModule;
   const { handleLogout, showMarketWelcome } = authModule;
   const openMarket = () => {
@@ -252,6 +254,14 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
     {key:'general',label:navDdLabel('Новостная лента','Yangiliklar lentasi','News feed')},
     {key:'calendar',label:navDdLabel('Календарь событий','Voqealar taqvimi','Events calendar')},
   ];
+
+  const chartCredit = (activeView === "company" || activeView === "chart") && (
+    <small className="app-chart-attribution">
+      <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">
+        Lightweight Charts™ © 2025 TradingView, Inc.
+      </a>
+    </small>
+  );
 
   const render = (children) => (<div className={`app-shell-wrap view-${activeView}`} data-build="2026-09-11.2" data-ui={["main", "market"].includes(activeView) ? undefined : "purple"}>
       <div className="bg-glow bg-glow-a" />
@@ -489,16 +499,16 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
 
         <main className="content">{children}</main>
 
-        {activeView !== "main" && <footer className="app-footer">
+        {/* The admin panel and the mobile app, which has its own tabs, keep the plain note. */}
+        {nativeApp || activeView === "admin" ? <footer className="app-footer">
           <DisclaimerNote language={language} variant="footer" />
-          {(activeView === "company" || activeView === "chart") && (
-            <small className="app-chart-attribution">
-              <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">
-                Lightweight Charts™ © 2025 TradingView, Inc.
-              </a>
-            </small>
-          )}
-        </footer>}
+          {chartCredit}
+        </footer> : <SiteFooter language={language} quotesAt={quotesAt} onOpen={path => {
+          openAddress(path);
+          // «Акции» means all of them, whichever class the board was last narrowed to.
+          const type = addressedMarketType(new URL(path, window.location.origin));
+          if (type) setMarketType(type);
+        }}>{chartCredit}</SiteFooter>}
       </div>
 
       {/* A login screen met on the way to a personal screen keeps that screen's

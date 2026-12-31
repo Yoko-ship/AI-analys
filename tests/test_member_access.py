@@ -11,8 +11,9 @@ def test_all_data_reads_require_a_member_including_future_routes():
     from server.export.access import require_export_key
     from fastapi.routing import APIRoute
     # /api/landing is the home page's small public summary; what it may hold is
-    # pinned in tests/test_landing_summary.py.
-    public = {'/api/config', '/api/campaigns/{key}/visit', '/api/landing'}
+    # pinned in tests/test_landing_summary.py. /api/market/quotes-time is one
+    # timestamp for the footer of every page (tests/test_trade_stats_freshness.py).
+    public = {'/api/config', '/api/campaigns/{key}/visit', '/api/landing', '/api/market/quotes-time'}
     for route in api.app.routes:
         if not isinstance(route, APIRoute) or 'GET' not in route.methods:
             continue

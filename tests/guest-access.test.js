@@ -134,8 +134,8 @@ test('the website asks for one pass and sends it only with a guest\'s own data r
 
 test('what anyone may read is read without a pass, and does not ask for one', async () => {
   for (const { win, calls } of [website(), setup()]) {
-    for (const path of ['/api/landing', '/api/config', '/api/campaigns/autumn/visit', '/api/auth/options']) await win.fetch(path);
-    assert.deepEqual(calls.map((call) => [call.url, call.pass]), [['/api/landing', null], ['/api/config', null], ['/api/campaigns/autumn/visit', null], ['/api/auth/options', null]]);
+    for (const path of ['/api/landing', '/api/config', '/api/market/quotes-time', '/api/campaigns/autumn/visit', '/api/auth/options']) await win.fetch(path);
+    assert.deepEqual(calls.map((call) => [call.url, call.pass]), [['/api/landing', null], ['/api/config', null], ['/api/market/quotes-time', null], ['/api/campaigns/autumn/visit', null], ['/api/auth/options', null]]);
   }
 });
 

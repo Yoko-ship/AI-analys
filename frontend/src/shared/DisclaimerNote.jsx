@@ -18,4 +18,4 @@ function DisclaimerNote({ language, variant = "footer" }) {
   );
 }
 
-export { DisclaimerNote };
+export { DISCLAIMER, DisclaimerNote };

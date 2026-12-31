@@ -47,6 +47,8 @@ from server.auth.access import _require_admin_user
 
 
 router = APIRouter()
+# Mounted without the reader's guard (api.py): open to anyone.
+public_router = APIRouter()
 
 
 @router.get('/api/market/technical', dependencies=[Depends(_require_admin_user)])
@@ -653,6 +655,27 @@ def _moment(stamp: str) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
+def _quotes_refreshed_at(facts: list[dict[str, Any]]) -> str | None:
+    """When prices were last read, by whichever succeeded later: the quote pass, or
+    during the session the live board's read of uzse.uz's ticker strip."""
+    stamp = max((f.get("value_text") for f in facts
+                 if f.get("field") in ("quotes_last_run", "live_prints_last_run") and f.get("value_text")),
+                key=_moment, default=None)
+    return market_dates._as_utc_iso(stamp) if stamp else None
+
+
+@public_router.get("/api/market/quotes-time")
+async def api_market_quotes_time(request: Request) -> Response:
+    """The board's quote time alone, for the footer of the pages that load no board."""
+    facts = await asyncio.get_running_loop().run_in_executor(
+        None, partial(catalogue_facts.get_facts, '_collector', 'meta'))
+    seconds = market_board.MARKET_BOARD_BROWSER_TTL_SEC
+    response = http._etag_json(request, {"ok": True, "quotes_refreshed_at": _quotes_refreshed_at(facts)}, max_age=seconds)
+    # A guarded route gets this from PrivateApiCacheMiddleware; the app keeps answers by it.
+    response.headers["X-Max-Age"] = str(seconds)
+    return response
+
+
 @router.get("/api/market/trade-stats", dependencies=[Depends(http.fresh_for(market_board.MARKET_BOARD_BROWSER_TTL_SEC))])
 async def api_market_trade_stats() -> dict[str, Any]:
     """Per-ISIN latest-day trade statistics (turnover, avg price, largest trade)."""
@@ -673,16 +696,11 @@ async def api_market_trade_stats() -> dict[str, Any]:
     dates = [s.get("trade_date") for s in stats.values() if s.get("trade_date")]
     if (validation or {}).get("trade_date"):
         dates.append(validation["trade_date"])
-    # Prices were last read by whichever succeeded later: the quote pass, or
-    # during the session the live board's read of uzse.uz's ticker strip.
-    quote_stamp = max((f.get("value_text") for f in facts
-                       if f.get("field") in ("quotes_last_run", "live_prints_last_run") and f.get("value_text")),
-                      key=_moment, default=None)
     return http._json_safe({
         "ok": True,
         "count": len(stats),
         "validation": validation,
-        "quotes_refreshed_at": market_dates._as_utc_iso(quote_stamp) if quote_stamp else None,
+        "quotes_refreshed_at": _quotes_refreshed_at(facts),
         "refreshed_at": market_dates._as_utc_iso(max(stamps)) if stamps else None,
         "trade_date": max(dates) if dates else None,
         "stats": stats,

@@ -265,6 +265,8 @@ app.include_router(accounts_notifications.router)
 include_member_router(app, data_quality_routes.router)
 # Public on purpose: the home page's small summary (tests/test_landing_summary.py).
 app.include_router(landing_routes.router)
+# Public too: one timestamp, the quote time in the footer of every page.
+app.include_router(market_routes.public_router)
 app.include_router(seo.router)
 
 app.include_router(export_routes.router)
