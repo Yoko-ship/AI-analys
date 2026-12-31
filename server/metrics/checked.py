@@ -200,13 +200,18 @@ def market_row(row: dict[str, Any] | None, record: dict | None) -> dict[str, Any
 
 
 _read = _held = None  # set by `provide`
+_given = False  # a worker's own records: see `provide`
 
 
-def provide(read, held) -> None:
+def provide(read, held, *, given: bool = False) -> None:
     """`server.metrics.base` hands its readers over when it is loaded: it stands
-    on the statement readers that ask here, so it cannot be imported from here."""
-    global _read, _held
-    _read, _held = read, held
+    on the statement readers that ask here, so it cannot be imported from here.
+
+    `given`: a worker process has the records in hand. They stay when a task's
+    module loads `base` after that, or the worker would read every filing."""
+    global _read, _held, _given
+    if given or not _given:
+        _read, _held, _given = read, held, given
 
 
 def handed(records: dict[str, dict]) -> dict[str, dict]:

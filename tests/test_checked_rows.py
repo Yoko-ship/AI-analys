@@ -123,6 +123,19 @@ def test_a_worker_process_reads_the_records_it_was_started_with(monkeypatch):
     assert not error and found == ({'kind': 'bank', **lines}, lines) and none == (None, None)
 
 
+def _worker_loads_the_records_module(ticker):
+    from server.metrics import base
+    return checked.record_for(ticker) is not None and base._records.held is None
+
+
+def test_a_worker_keeps_the_records_it_was_given_when_their_module_loads(monkeypatch):
+    """30.12.2026: a task's own module loads `base`, which put its readers over
+    the given records, and every worker read every issuer in processes of its own."""
+    from server import parallel
+    monkeypatch.setattr(parallel, 'workers', lambda jobs: 1)
+    assert parallel.each(_worker_loads_the_records_module, ['TNBN'], {'TNBN': {**TNBN, 'metrics': {}}}) == [(True, None)]
+
+
 def test_the_reports_words_name_the_checked_amounts(monkeypatch):
     import issuer_financials as financials
     monkeypatch.setattr(financials, 'get_financials_series', lambda *a: {'2025': {'net_income': 523054504.0, 'total_assets': None}})
