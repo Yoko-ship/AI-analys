@@ -10,19 +10,22 @@ const type = (page, key) => page.locator(`.sim-types [data-value=${key}]`).click
 const side = (page, key) => page.locator(`.sim-sides [data-value=${key}]`).click();
 const orders = (page) => page.getByTestId("sim-orders").locator("tbody tr");
 const trades = (page) => page.getByTestId("sim-history").locator("tbody tr");
+const option = (page, ticker) => page.locator(`.sim-setup .bt-option[data-ticker="${ticker}"]`);
+const lead = (page) => page.locator(".sim-setup .bt-option[data-lead]");
 const report = (rest) => ({ kind: "report", period: "2026Q2", income: 4.2e11, income_kind: "total_income", net_income: 9.1e10, income_yoy: 14.2, net_income_yoy: -7.4, ...rest });
 const dividend = (rest) => ({ kind: "dividend", id: "d1", amount: 5, yield: 5, recordDay: 1, record_estimated: true, pay_estimated: false, ...rest });
 const sums = (words) => Number(words.replace(/[^\d,-]/g, "").replace(",", "."));
 
 test("a day is asked for only when it is due, and nothing later is on the page", async ({ page }) => {
   const api = await simulationApi(page, { days: { 1: flat(77777), 2: flat(88888) } });
-  await openSimulation(page, "?mode=sim&t=SQBN");
+  await openSimulation(page);
   await page.waitForTimeout(700);
   expect(api.asked).toEqual([]);
   expect(api.starts).toHaveLength(1);
-  expect(api.starts[0].ticker, "the hidden share is drawn by lot, not the page's own").toBeUndefined();
+  expect(api.starts[0].ticker, "a first visit gets a share by lot").toBeUndefined();
   expect(await chart(page).getAttribute("data-candles")).toBe("60");
-  const everything = () => page.evaluate(() => document.documentElement.outerHTML + JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + location.href + JSON.stringify(history.state));
+  // But the list to choose from, where every share is, this one no different from the others.
+  const everything = () => page.evaluate(() => { const copy = document.documentElement.cloneNode(true); copy.querySelectorAll(".bt-options").forEach((list) => list.remove()); return copy.outerHTML + JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + location.href + JSON.stringify(history.state); });
   await nextDay(page);
   await page.waitForTimeout(700);
   expect(api.asked).toEqual([1]);
@@ -38,9 +41,10 @@ test("a day is asked for only when it is due, and nothing later is on the page",
 test("an order at the market is filled at the next day's opening", async ({ page }) => {
   await simulationApi(page, { days: { ...flatDays(20), 1: { open: 110, high: 130, low: 90, close: 125, volume: 1e6, turnover: 1e8 } } });
   await openSimulation(page, FREE);
-  await expect(page.getByTestId("sim-send")).toHaveText("Купить 10 000 шт".replace(/ (?=0)/, "\u00a0"));
+  await expect(page.getByTestId("sim-send")).toHaveText("Купить на 100% денег");
+  await expect(page.getByTestId("sim-why")).toHaveText("Это около 10\u00a0000 шт. Точное число зависит от цены открытия");
   await send(page);
-  await expect(page.getByTestId("bt-toast")).toContainText("исполнится по открытию следующего дня");
+  await expect(page.getByTestId("bt-toast")).toHaveText("Заявка принята: купить на 100% денег — исполнится по открытию следующего дня");
   await expect(trades(page)).toHaveCount(0);
   await nextDay(page);
   await expect(trades(page)).toHaveCount(1);
@@ -317,6 +321,7 @@ test("the keys: space, the arrow, B and S; not while typing", async ({ page }) =
   expect(api.asked).toEqual([1]);
   await page.getByTestId("sim-amount").blur();
   await page.keyboard.press("KeyB");
+  await expect(page.getByTestId("sim-amount")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(orders(page)).toHaveCount(1);
   await page.getByTestId("sim-amount").blur();
@@ -350,19 +355,20 @@ test("new terms wait for a new start once there is a trade, and hold at once bef
   await openSimulation(page, FREE);
   await page.getByTestId("sim-setup-open").click();
   await page.getByTestId("sim-set-capital").fill("2000000");
-  await expect(page.getByTestId("sim-send")).toContainText("20");
+  await expect(page.getByTestId("sim-why")).toContainText("20");
   await expect(page.getByTestId("sim-later")).toHaveCount(0);
   await page.locator('[data-testid=sim-start] [data-value="1y"]').click();
   await expect.poll(() => api.starts.length).toBe(2);
   expect(api.starts[1].start).toBe("1y");
   await send(page);
   await nextDay(page);
-  await page.getByTestId("sim-hidden").uncheck();
+  await page.locator('[data-testid=sim-start] [data-value="2y"]').click();
   await expect(page.getByTestId("sim-later")).toBeVisible();
   expect(api.starts).toHaveLength(2);
-  await page.getByTestId("sim-restart").click();
+  await option(page, "HMKB").click();
+  await page.getByTestId("sim-question-begin").click();
   await expect.poll(() => api.starts.length).toBe(3);
-  expect(api.starts[2]).toMatchObject({ hidden: "false", ticker: "HMKB" });
+  expect(api.starts[2]).toMatchObject({ hidden: "false", ticker: "HMKB", start: "2y" });
   await expect(page.getByTestId("sim-today")).not.toContainText("День");
   await expect(page.locator(".sim-head h2")).toHaveText("HMKB");
   await expect(page).toHaveURL(/mode=sim/);
@@ -431,7 +437,6 @@ for (const code of ["short", "thin"]) {
   test(`${code}: a share that cannot be played leads to another one or to the lot`, async ({ page }) => {
     const api = await simulationApi(page);
     api.sim.refuse.start = { status: 422, code };
-    await page.addInitScript(() => localStorage.setItem("uz_backtest_sim_prefs", JSON.stringify({ hidden: false })));
     await page.goto("/backtest?mode=sim&t=THIN");
     await expect(page.getByTestId("sim-trouble")).toHaveAttribute("data-code", code);
     await page.waitForTimeout(300);
@@ -513,7 +518,7 @@ for (const width of [320, 360, 390, 768, 1280]) {
     await page.getByTestId(phone ? "sim-open-setup" : "sim-setup-open").click();
     await page.waitForTimeout(450);
     await sideways("setup");
-    const knob = await page.getByTestId("sim-hidden").boundingBox();
+    const knob = await page.getByTestId("sim-liquidity").boundingBox();
     expect([knob.width, knob.height], "the switch keeps its size on a phone").toEqual([42, 24]);
     if (phone) { await page.keyboard.press("Escape"); await expect(page.locator(".bt-sheet")).toHaveCount(0); }
     await nextDay(page);
@@ -611,3 +616,246 @@ for (const [width, height] of [[1280, 800], [360, 740]]) {
     expect(api.asked.length, "time stands still during the tour").toBeLessThanOrEqual(asked + 1);
   });
 }
+
+// ---- one choice of the share
+
+const OPEN = `${FREE}&t=HMKB`;
+/** An open game on HMKB with a trade in it, its settings unfolded. */
+async function playing(page, options = {}, search = OPEN) {
+  const api = await simulationApi(page, { days: flatDays(20), ...options });
+  await openSimulation(page, search);
+  await page.locator(".sim-quick button", { hasText: "50%" }).first().click();
+  await send(page);
+  await nextDay(page);
+  await page.getByTestId("sim-setup-open").click();
+  return api;
+}
+
+test("another share in the middle of a game is asked about, and until then nothing changes", async ({ page }) => {
+  const api = await playing(page);
+  const same = async () => {
+    await expect(page.locator(".sim-head h2")).toHaveText("HMKB");
+    await expect(page.getByTestId("bt-picked")).toContainText("HMKB");
+    await expect(page.getByTestId("sim-setup-open")).toContainText("HMKB");
+    await expect(page).toHaveURL(/t=HMKB/);
+    await expect(trades(page)).toHaveCount(1);
+    expect(await dayNow(page)).toBe(1);
+  };
+  await option(page, "SQBN").click();
+  await expect(page.getByTestId("sim-question")).toContainText("Начать заново с SQBN?");
+  await expect(page.getByTestId("sim-question")).toBeInViewport();
+  await same();
+  expect(api.starts).toHaveLength(1);
+  await page.getByTestId("sim-question-stay").click();
+  await expect(page.getByTestId("sim-question")).toHaveCount(0);
+  await same();
+  await nextDay(page);
+  // The one being played is no question.
+  await option(page, "SQBN").click();
+  await option(page, "HMKB").click();
+  await expect(page.getByTestId("sim-question")).toHaveCount(0);
+  await option(page, "SQBN").click();
+  await page.getByTestId("sim-question-begin").click();
+  await expect(page.locator(".sim-head h2")).toHaveText("SQBN");
+  await expect(page.getByTestId("bt-picked")).toContainText("SQBN");
+  await expect(page).toHaveURL(/t=SQBN/);
+  expect(api.starts.at(-1)).toMatchObject({ ticker: "SQBN", hidden: "false" });
+  await page.getByTestId("bt-toast").getByRole("button", { name: "Вернуть" }).click();
+  await expect(page.locator(".sim-head h2")).toHaveText("HMKB");
+  await expect(page.getByTestId("bt-picked")).toContainText("HMKB");
+  await expect(page).toHaveURL(/t=HMKB/);
+  await expect.poll(() => dayNow(page)).toBe(2);
+});
+
+test("before the first order another share is taken at once; a start that fails leaves everything", async ({ page }) => {
+  const api = await simulationApi(page, { days: flatDays(20) });
+  await openSimulation(page, OPEN);
+  await page.getByTestId("sim-setup-open").click();
+  await option(page, "SQBN").click();
+  await expect(page.locator(".sim-head h2")).toHaveText("SQBN");
+  await expect(page.getByTestId("sim-question")).toHaveCount(0);
+  await page.locator(".sim-quick button", { hasText: "50%" }).first().click();
+  await send(page);
+  await nextDay(page);
+  api.sim.refuse.start = "offline";
+  await option(page, "URTS").click();
+  await page.getByTestId("sim-question-begin").click();
+  await expect(page.getByTestId("sim-trouble")).toHaveAttribute("data-code", "offline");
+  await expect(page.locator(".sim-head h2")).toHaveText("SQBN");
+  await expect(page.getByTestId("bt-picked")).toContainText("SQBN");
+  await expect(page).toHaveURL(/t=SQBN/);
+  await expect(trades(page)).toHaveCount(1);
+});
+
+test("the random share is the first row, and it alone is kept secret", async ({ page }) => {
+  const api = await playing(page);
+  await expect(page.getByTestId("sim-hidden")).toHaveCount(0);
+  await expect(page.locator(".sim-setup .bt-options > li").first()).toContainText("Случайная бумага");
+  await lead(page).click();
+  await expect(page.getByTestId("sim-question")).toContainText("Начать заново со случайной бумагой?");
+  await page.getByTestId("sim-question-begin").click();
+  await expect(page.locator(".sim-head h2")).toHaveText("Бумага скрыта");
+  expect(api.starts.at(-1)).toMatchObject({ hidden: "true" });
+  expect(api.starts.at(-1).ticker).toBeUndefined();
+  await expect(lead(page)).toHaveAttribute("aria-selected", "true");
+  await expect(page).not.toHaveURL(/[?&]t=/);
+  await expect(page.getByTestId("sim-today")).toContainText("День 1");
+  await page.reload();
+  await chart(page).waitFor();
+  await expect(page.locator(".sim-head h2")).toHaveText("Бумага скрыта");
+  await expect(page.getByTestId("sim-question")).toHaveCount(0);
+});
+
+test("a share without a history cannot be chosen, by mouse or by keys, and says why", async ({ page }) => {
+  const api = await playing(page);
+  const never = option(page, "NEVR");
+  await expect(never).toContainText("Нет дней с торгами, нужно 60");
+  await expect(never).toHaveAttribute("aria-disabled", "true");
+  await expect(option(page, "NEWS")).toContainText("Дней с торгами: 30, нужно 60");
+  await expect(option(page, "THIN")).toContainText("Дней с торгами: 7 из последних 60, нужно 20");
+  await never.click({ force: true });
+  await page.locator(".sim-setup").getByTestId("bt-search").fill("nevr");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("sim-question")).toHaveCount(0);
+  await expect(page.locator(".sim-head h2")).toHaveText("HMKB");
+  expect(api.starts).toHaveLength(1);
+});
+
+test("a link to another share asks before the saved game, and «Продолжить» goes on with it", async ({ page }) => {
+  const api = await playing(page);
+  await page.goto("/backtest?mode=sim&t=SQBN");
+  await expect(page.getByTestId("sim-question")).toContainText("У вас идёт игра по HMKB. Продолжить её или начать с SQBN?");
+  await expect(page.locator(".sim-head h2")).toHaveText("HMKB");
+  await page.getByTestId("sim-question-stay").click();
+  await expect(page).toHaveURL(/t=HMKB/);
+  expect(await dayNow(page)).toBe(1);
+  await page.reload();
+  await chart(page).waitFor();
+  await expect(page.getByTestId("sim-question")).toHaveCount(0);
+  await page.goto("/backtest?mode=sim&t=SQBN");
+  await page.getByTestId("sim-question-begin").click();
+  await expect(page.locator(".sim-head h2")).toHaveText("SQBN");
+  expect(api.starts).toHaveLength(2);
+});
+
+test("a game with a secret share is asked about without naming it; one brought from the backtest is asked about too", async ({ page }) => {
+  await simulationApi(page, { days: flatDays(20) });
+  await openSimulation(page, FREE);
+  await send(page);
+  await nextDay(page);
+  await page.goto("/backtest?mode=sim&t=SQBN");
+  await expect(page.getByTestId("sim-question")).toContainText("У вас идёт игра со случайной бумагой. Продолжить её или начать с SQBN?");
+  expect(await page.locator("[data-testid=bt-sim] .bt-main").innerHTML()).not.toMatch(/HMKB|Hamkorbank/);
+  await page.getByTestId("sim-question-stay").click();
+  await expect(page).not.toHaveURL(/[?&]t=/);
+  await page.locator('.bt-head [data-value="backtest"]').click();
+  await page.getByTestId("bt-verdict").waitFor();
+  await page.locator('.bt-head [data-value="sim"]').click();
+  await chart(page).waitFor();
+  await expect(page.getByTestId("sim-question"), "nothing new was chosen").toHaveCount(0);
+  await page.locator('.bt-head [data-value="backtest"]').click();
+  await openSecurityList(page);
+  await page.locator('.bt-option[data-ticker="URTS"]').click();
+  await page.locator('.bt-head [data-value="sim"]').click();
+  await expect(page.getByTestId("sim-question")).toContainText("начать с URTS?");
+});
+const openSecurityList = async (page) => { const head = page.locator('.bt-section h2 button', { hasText: "Бумага" }).first(); if (await head.getAttribute("aria-expanded") !== "true") await head.click(); };
+
+test("a new game begins with a purchase, and so does the old one taken back", async ({ page }) => {
+  await playing(page);
+  await side(page, "sell");
+  await type(page, "stop");
+  await page.getByTestId("sim-restart").click();
+  await expect.poll(() => dayNow(page)).toBe(0);
+  await expect(page.locator(".sim-sides [data-value=buy]")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".sim-types [data-value=market]")).toHaveAttribute("aria-pressed", "true");
+  await side(page, "sell");
+  await page.getByTestId("bt-toast").getByRole("button", { name: "Вернуть" }).click();
+  await expect.poll(() => dayNow(page)).toBe(1);
+  await expect(page.locator(".sim-sides [data-value=buy]")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("an open share that is unusual says so as the backtest does; a secret one does not", async ({ page }) => {
+  const api = await simulationApi(page, { days: flatDays(20), sim: { about: { halted: true, unverified: true, start: { why: "halted" } } } });
+  await openSimulation(page, OPEN.replace("HMKB", "GONE"));
+  await expect(page.getByTestId("sim-halted")).toHaveText("Торги прекращены, берём последние 3 года торгов.");
+  await expect(page.getByTestId("sim-unverified")).toContainText("Проверяем данные по этой бумаге");
+  await page.reload();
+  await expect(page.getByTestId("sim-unverified")).toBeVisible();
+  api.sim.about = { halted: false, unverified: false, start: { why: "history", from: "2026-08-12" } };
+  await page.getByTestId("sim-setup-open").click();
+  await page.locator('[data-testid=sim-start] [data-value="1y"]').click();
+  await expect(page.getByTestId("sim-late")).toContainText("История с 12.08.2026");
+  await expect(page.getByTestId("sim-halted")).toHaveCount(0);
+  await lead(page).click();
+  await expect(page.locator(".sim-head h2")).toHaveText("Бумага скрыта");
+  await expect(page.locator(".bt-notes")).toHaveCount(0);
+});
+
+test("no random share suits: another start or a share from the list", async ({ page }) => {
+  const api = await simulationApi(page);
+  api.sim.refuse.start = { status: 503, code: "nothing" };
+  await page.goto("/backtest?mode=sim");
+  await expect(page.getByTestId("sim-trouble")).toContainText("Сейчас нет подходящей случайной бумаги");
+  await expect(page.getByTestId("sim-trouble-lot")).toHaveCount(0);
+  delete api.sim.refuse.start;
+  await page.locator('[data-testid=sim-start] [data-value="1y"]').click();
+  await chart(page).waitFor();
+});
+
+// ---- orders
+
+test("money of one order is not offered to the next, and withdrawing gives it back", async ({ page }) => {
+  await simulationApi(page, { days: flatDays(20) });
+  await openSimulation(page, FREE);
+  await page.locator(".sim-quick button", { hasText: "75%" }).first().click();
+  await send(page);
+  expect(await text(page, "sim-figures")).toMatch(/Уже в заявках\s+750 000 сум/);
+  await page.locator(".sim-quick button", { hasText: "100%" }).first().click();
+  await expect(page.getByTestId("sim-why")).toContainText("Это около 2\u00a0500 шт");
+  await page.waitForTimeout(550);
+  await send(page);
+  await expect(orders(page)).toHaveCount(2);
+  await expect(page.getByTestId("sim-why")).toHaveText("Не хватает денег");
+  await expect(page.getByTestId("sim-send")).toBeDisabled();
+  await nextDay(page);
+  await expect(trades(page)).toHaveCount(2);
+  expect(await text(page, "sim-position")).toMatch(/Бумаг\s+10 000 шт/);
+});
+
+test("less than one share costs is said with its cost; what cannot be typed is marked and holds the order", async ({ page }) => {
+  await simulationApi(page, { days: flatDays(20, 2027) });
+  await openSimulation(page, FREE);
+  await page.locator(".sim-amount [data-value=sum]").click();
+  await page.getByTestId("sim-amount").fill("1000");
+  await expect(page.getByTestId("sim-why")).toHaveText("Меньше цены одной акции: 2 027 сум");
+  await page.getByTestId("sim-amount").fill("abc");
+  await expect(page.getByTestId("sim-amount")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByTestId("sim-send")).toBeDisabled();
+  await expect(page.getByTestId("sim-why")).toHaveText("Исправьте выделенное поле");
+  await page.locator(".sim-amount [data-value=pct]").click();
+  await expect(page.getByTestId("sim-send")).toBeEnabled();
+});
+
+test("a purchase of many days is one row of the history", async ({ page }) => {
+  const thin = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, { ...flat(100), volume: 8000 }]));
+  await simulationApi(page, { days: { ...flatDays(20), ...thin } });
+  await openSimulation(page, FREE.replace("liq=0", "liq=1"));
+  await page.locator(".sim-amount [data-value=shares]").click();
+  await page.getByTestId("sim-amount").fill("9500");
+  await send(page);
+  await nextDay(page, 12);
+  await expect(trades(page)).toHaveCount(1);
+  expect(plain(await trades(page).first().innerText())).toMatch(/за 12 дн\..*9 500\s+100/s);
+});
+
+test("the first badge stands clear of the library's logo and is pressed", async ({ page }) => {
+  await simulationApi(page, { days: { ...flatDays(20), [-58]: { ...flat(100), events: [report()] } } });
+  await openSimulation(page, FREE);
+  const badge = page.locator(".bt-event-badge").first();
+  const [a, b] = [await badge.boundingBox(), await page.locator("#tv-attr-logo").boundingBox()];
+  expect(a.x < b.x + b.width && b.x < a.x + a.width, "over it across").toBe(true);
+  expect(a.y + a.height, "and above it").toBeLessThanOrEqual(b.y);
+  await badge.click();
+  await expect(page.getByTestId("sim-card")).toContainText("Вышел отчёт");
+});

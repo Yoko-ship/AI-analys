@@ -1,6 +1,7 @@
 // From the settings and the data to the result, or to the reason there is none.
 import { eligibility, missingHistory } from "../../../lib/backtest/eligibility.js";
 import { runBacktest } from "../../../lib/backtest/engine.js";
+import { levelAt } from "../../../lib/backtest/liquidity.js";
 import { reportReaction, statistics, trust } from "../../../lib/backtest/stats.js";
 
 const NONE = { result: null, stats: null, holdStats: null, trust: null, reaction: null, obstacle: null };
@@ -13,7 +14,7 @@ export function outcomeOf({ set, strategy, account, history, settings }) {
   try {
     const result = runBacktest({ set, strategy, account, history, settings });
     const figures = { capital: account.capital, interval: set.interval };
-    return { result, stats: statistics(result, figures), holdStats: statistics(result.buyHold, figures), trust: trust(result, { set, history }), reaction: reportReaction(history), obstacle: null };
+    return { result, stats: statistics(result, figures), holdStats: statistics(result.buyHold, figures), trust: trust(result, { set, history, levelNow: levelAt(history, null, settings).level }), reaction: reportReaction(history), obstacle: null };
   } catch (error) {
     console.error("backtest", error);
     return { ...NONE, obstacle: { code: "error" } };

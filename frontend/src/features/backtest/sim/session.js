@@ -12,7 +12,7 @@ const ENDED = ["restart", "restated"];
 
 const codeOf = ({ status, body }) => {
   const named = body?.detail?.code;
-  if (["short", "thin", ...ENDED].includes(named)) return named;
+  if (["short", "thin", "nothing", ...ENDED].includes(named)) return named;
   return { 0: "offline", 404: "unknown", 429: "many" }[status] || "failed";
 };
 /** The game cannot go on: only a new one can be started. */
@@ -33,7 +33,7 @@ const isNews = ({ kind }) => kind === "report" || kind === "dividend";
  * `ask` = { start(request), next(token) } answers with the server's bodies; `onBegin` runs before
  * a new game takes the place of the old and may give back what puts its own things in place again.
  * `get()` is one unchanging snapshot at a time: { phase: "idle" | "starting" | "ready" | "over" | "refused",
- * game: { id, setup, hidden, security, dates, token, daysLeft, won, sim }, playing, busy,
+ * game: { id, setup, hidden, security, about, dates, token, daysLeft, won, sim }, playing, busy,
  * starting, trouble: { code, during: "start" | "next", playing }, card: { days, held }, pace, prefs }.
  */
 export function createSession({ ask, storage, clock = browserClock, onBegin = () => {} }) {
@@ -104,7 +104,9 @@ export function createSession({ ask, storage, clock = browserClock, onBegin = ()
     return draw();
   }
 
-  /** True when it has put away a game with orders or trades in it: `back()` returns to that one. */
+  const choose = (some) => { set({ prefs: { ...now.prefs, ...some } }); writePrefs(storage, now.prefs); };
+
+  /** The share asked for is the reader's choice only once its game has begun. True when it has put away a game with orders or trades in it: `back()` returns to that one. */
   async function begin(asked) {
     pause();
     const old = now.game && now.phase === "ready" && !isUntouched(now.game.sim) && !isDead(now.trouble) ? now.game : null;
@@ -119,9 +121,10 @@ export function createSession({ ask, storage, clock = browserClock, onBegin = ()
       const sim = createSimulation({ account, settings, past: answer.past });
       games += 1;
       const undo = onBegin();
-      left = old && { game: old, undo };
+      left = old && { game: old, undo, pick: now.prefs.pick };
       set({ phase: "ready", busy: false, starting: false,
-        game: { id: `${Date.now().toString(36)}-${games}`, setup: { ticker: rest.ticker ?? null, hidden: rest.hidden, start: rest.start }, hidden: answer.hidden, security: answer.security, dates: null, token: answer.token, daysLeft: answer.days_left, won: false, sim } });
+        game: { id: `${Date.now().toString(36)}-${games}`, setup: { ticker: rest.ticker ?? null, hidden: rest.hidden, start: rest.start }, hidden: answer.hidden, security: answer.security, about: answer.about || null, dates: null, token: answer.token, daysLeft: answer.days_left, won: false, sim } });
+      choose({ pick: rest.ticker ?? null });
       save();
       return Boolean(left);
     } catch (error) {
@@ -154,10 +157,11 @@ export function createSession({ ask, storage, clock = browserClock, onBegin = ()
     back() {
       if (!left || now.starting) return false;
       stop();
-      const { game, undo } = left;
+      const { game, undo, pick } = left;
       left = null;
       undo?.();
       set({ phase: "ready", game, playing: false, busy: false, trouble: null, card: null });
+      choose({ pick });
       save();
       return true;
     },
@@ -180,7 +184,7 @@ export function createSession({ ask, storage, clock = browserClock, onBegin = ()
     place: (ticket) => change((sim) => place(sim, ticket)),
     cancel: (id) => change((sim) => cancel(sim, id)),
     refit: (account) => change((sim) => withAccount(sim, account)),
-    prefer(some) { set({ prefs: { ...now.prefs, ...some } }); writePrefs(storage, now.prefs); },
+    prefer: choose,
     /** True the first time the goal of this game is reached. */
     win() {
       if (!now.game || now.game.won) return false;

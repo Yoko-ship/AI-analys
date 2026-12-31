@@ -88,14 +88,20 @@ const LEAST_DAYS = 60;
 const tradedDays = (history, bars) => (bars.length
   ? lowerBound(history.candles, `${isoOf(bars.at(-1).time)}~`, ([date]) => date) - lowerBound(history.candles, isoOf(bars[0].start ?? bars[0].time), ([date]) => date) : 0);
 
-function* doubts({ trades, liquidity, openPosition }, days) {
+const LEVELS = { [MEDIUM]: ["средняя", "o‘rtacha", "medium"], [HIGH]: ["высокая", "yuqori", "high"] };
+
+function* doubts({ trades, liquidity, openPosition }, days, levelNow) {
   const { level, enabled, wanted, tooDear, filledPct, longestSellDays, unsold } = liquidity;
   if (days < LEAST_DAYS) {
     const count = countText(days);
     yield [LOW, "few_days", copy(`в периоде всего ${count.ru} с торгами`, `davrda atigi ${count.uz} savdo bo‘lgan`, `only ${count.en} with trades in the period`)];
   }
-  if (level === 1) yield [LOW, "low_liquidity", copy("бумагу редко торгуют", "qog‘oz kam savdo qilinadi", "the security trades rarely")];
-  if (level === 2) yield [MEDIUM, "medium_liquidity", copy("ликвидность средняя", "likvidlik o‘rtacha", "liquidity is medium")];
+  // The level beside the ticker is today's: where they differ, the reason says both.
+  const [ru, uz, en] = levelNow > level && LEVELS[levelNow] || [];
+  if (level === 1) yield [LOW, "low_liquidity", ru ? copy(`на даты сделок бумагу торговали редко, сейчас ликвидность ${ru}`, `bitimlar kunlarida qog‘oz kam savdo qilingan, hozir likvidlik ${uz}`, `the security traded rarely on the dates of the trades, liquidity is ${en} now`)
+    : copy("бумагу редко торгуют", "qog‘oz kam savdo qilinadi", "the security trades rarely")];
+  if (level === 2) yield [MEDIUM, "medium_liquidity", ru ? copy(`на даты сделок ликвидность была средняя, сейчас ${ru}`, `bitimlar kunlarida likvidlik o‘rtacha bo‘lgan, hozir ${uz}`, `liquidity was medium on the dates of the trades, it is ${en} now`)
+    : copy("ликвидность средняя", "likvidlik o‘rtacha", "liquidity is medium")];
   if (!enabled && level < 3) yield [LOW, "liquidity_off", copy("учёт ликвидности выключен", "likvidlik hisobga olinmayapti", "liquidity is not taken into account")];
   if (wanted > 0 && !tooDear && filledPct < 95) {
     const short = filledPct < 70;
@@ -116,11 +122,11 @@ function* doubts({ trades, liquidity, openPosition }, days) {
 /**
  * How far to trust a result (§4а): { level: 1 low | 2 medium | 3 high, reasons:
  * [{ level, code, text }] the gravest first, days, muted }. `muted`: too few traded
- * days for the figures to be coloured.
+ * days for the figures to be coloured. `levelNow`: the liquidity of today.
  */
-export function trust(result, { set, history }) {
+export function trust(result, { set, history, levelNow = null }) {
   const days = tradedDays(history, set.bars);
-  const reasons = [...doubts(result, days)].map(([level, code, text]) => ({ level, code, text })).sort((a, b) => a.level - b.level);
+  const reasons = [...doubts(result, days, levelNow)].map(([level, code, text]) => ({ level, code, text })).sort((a, b) => a.level - b.level);
   return { level: reasons[0]?.level ?? HIGH, reasons, days, muted: days < LEAST_DAYS };
 }
 

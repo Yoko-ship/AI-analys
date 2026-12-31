@@ -67,6 +67,12 @@ html[data-theme] body .bt-row .bt-switch.bt-switch:checked { background: var(--a
 .bt-number > span { position: absolute; inset: 0 10px 0 auto; display: grid; place-items: center; color: var(--muted); font-size: 12px; pointer-events: none; }
 .bt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; }
 .bt-row label { color: var(--text-secondary); font-size: 13px; line-height: 1.35; }
+.bt-number:has(> [aria-invalid]) > span { color: var(--bt-down); }
+:is(.bt-page, .bt-layer) .bt-number input[aria-invalid], :is(.bt-page, .bt-layer) .bt-number input[aria-invalid]:focus { border-color: var(--bt-down); box-shadow: 0 0 0 1px var(--bt-down); }
+.bt-wrong { flex: 1 0 100%; order: 9; grid-column: 1 / -1; color: var(--bt-down); font-size: 12px; line-height: 1.45; }
+:is(.bt-row, .bt-operand, .sim-amount, .sim-rsi):has(> .bt-wrong) { flex-wrap: wrap; }
+.bt-row:has(> .bt-wrong) { gap: 4px 12px; padding-bottom: 8px; }
+.bt-row:has(> .bt-wrong) > label { flex: 1 1 0; }
 .bt-row.is-sub { padding-left: 14px; border-left: 2px solid var(--border); }
 /* Twice, to outweigh the size mobile.css gives every checkbox. */
 .bt-switch.bt-switch { flex: 0 0 auto; align-self: center; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 12px; appearance: none; cursor: pointer; transition: background .2s; }
@@ -143,6 +149,10 @@ html[data-theme] body .bt-row .bt-switch.bt-switch:checked { background: var(--a
 .bt-option { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 6px 8px; border-radius: 10px; cursor: pointer; }
 .bt-option.is-active { background: var(--bt-field); }
 .bt-option.is-chosen { background: var(--accent-light); }
+.bt-option.is-off { cursor: default; }
+.bt-option.is-off :is(.bt-logo, b, small:not(.bt-option-why)), .bt-option.is-off .bt-option-price { opacity: .5; }
+.bt-option-name .bt-option-why { color: var(--bt-warn); white-space: normal; }
+.bt-lead-icon { background: var(--accent-light); color: var(--accent); }
 .bt-option mark { background: none; color: var(--accent); font-weight: 700; }
 
 .bt-group h3, .bt-group-head h3, .bt-time h3, .bt-sheet h3, .bt-popover h3 { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.4; }
@@ -282,11 +292,13 @@ html[data-theme] body .bt-row .bt-switch.bt-switch:checked { background: var(--a
 .bt-range .bt-link { min-height: 28px; font-size: 12px; }
 .bt-events { position: absolute; z-index: 4; left: 0; right: 0; height: 0; }
 .bt-event-badge { position: absolute; top: 0; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: #2f6fc9; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; translate: -50% 0; pointer-events: auto; }
+.is-raised > .bt-event-badge, .bt-event-badge.is-raised { top: -24px; }
 .bt-event-badge::after { content: ""; position: absolute; inset: -12px -2px; }
 .bt-event-badge.is-dividend { background: #16825a; }
 .bt-event-badge.is-split { background: #a3591b; }
 .bt-event-badge.is-many { background: #5d6474; }
 .bt-event-pop { position: absolute; z-index: 5; bottom: 8px; padding: 12px; border: 1px solid var(--border-hover); border-radius: 12px; background: var(--panel-elevated); box-shadow: var(--shadow-lg); font-size: 12px; line-height: 1.5; pointer-events: auto; }
+.is-raised > .bt-event-pop { bottom: 32px; }
 .bt-event-pop::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 9px; }
 .bt-event-card { display: grid; gap: 8px; }
 .bt-event-card > b { font-size: 13px; font-weight: 600; }

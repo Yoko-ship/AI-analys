@@ -3,7 +3,7 @@ import { Icon } from "../ui/Icon.jsx";
 import { useSim } from "./Context.jsx";
 import { isDead } from "./session.js";
 
-const NOT_PLAYED = ["short", "thin", "unknown"];
+const NOT_PLAYED = ["short", "thin", "unknown", "nothing"];
 
 /** What did not come and the way on; `alone` when there is no game on the page under it. */
 export function Trouble({ alone = false }) {
@@ -17,7 +17,7 @@ export function Trouble({ alone = false }) {
       <b>{title}</b><p>{text}</p>
       <div className="sim-trouble-buttons">
         {isDead(trouble) ? button(words.setup.restart, restart, "rotate-ccw", "sim-trouble-restart")
-          : named ? <>{button(t.choose, chooseShare, "search", "sim-trouble-choose")}{button(t.lot, takeLot, "dices", "sim-trouble-lot")}</>
+          : named ? <>{button(t.choose, chooseShare, "search", "sim-trouble-choose")}{code !== "nothing" && button(t.lot, takeLot, "dices", "sim-trouble-lot")}</>
             : button(words.end.again, session.retry, "refresh-cw", "sim-trouble-retry")}
       </div>
     </div>

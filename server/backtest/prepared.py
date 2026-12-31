@@ -19,7 +19,7 @@ import dividends as dividend_store
 import formulas
 from catalogue.storage import get_catalog_conn
 from securities_catalog import get_securities_map as securities_map
-from server.backtest import dividends, liquidity, reports, sessions
+from server.backtest import dividends, liquidity, playing, reports, sessions
 from server.company import chart_events
 from server.last_good import LastGood
 from server.market.board import _issuer_names
@@ -58,6 +58,7 @@ class Share(NamedTuple):
     sessions: int  # how many days it has traded
     traded_lately: int  # and of the last 60 of the exchange, or before it left
     verified: int  # how many days it has traded since its last unexplained jump
+    starts: dict[str, tuple[int, ...]]  # the days it can begin on when the simulation draws it by lot
     basis: str  # changes when its prices are restated differently
     body: bytes  # the rest of its history but the reports, as JSON
 
@@ -154,12 +155,13 @@ def _share(ticker: str, known: dict[str, Any], rows: list[dict[str, Any]], marke
     paid = dividends.build(known['dividends'], preferred=known['type'] == 'preferred', actions=actions,
                            market_days=market_days, candles=candles, today=date.today().isoformat())
     day_change, year_change = _change(candles, market_days[-1]) if candles else (None, None)
+    verified = sum(c[0] > max(found.unverified_days, default='') for c in candles)
     until = None if not halted else (date.fromisoformat(last) + timedelta(days=1)).isoformat()
     return Share(ticker, known['name'], known['sector'], known['sector_labels'], known['type'],
                  price=candles[-1][4] if candles else None, change_pct=day_change, change_year_pct=year_change,
                  level=liquidity.level_at(candles, market_days, None)['level'] if candles else None,
                  halted=halted, last_trade=last, sessions=len(candles),
-                 verified=sum(c[0] > max(found.unverified_days, default='') for c in candles),
+                 verified=verified, starts={} if halted else playing.drawn_starts(candles, market_days, verified),
                  traded_lately=liquidity.level_at(candles, market_days, until)['traded'], basis=_digest(actions),
                  body=encoded({'candles': candles, 'adjustments': found.adjustments, 'unverified_days': found.unverified_days,
                                'rejected': found.rejected, 'halted': halted, 'last_trade': last, 'dividends': paid}))
@@ -217,7 +219,8 @@ def named(share: Share, lang: str) -> dict[str, Any]:
 def securities(market: Market, lang: str) -> bytes:
     return encoded({'ok': True, 'as_of': market.as_of, 'items': [
         {**named(share, lang), 'price': share.price, 'change_pct': share.change_pct, 'change_year_pct': share.change_year_pct,
-         'level': share.level, 'halted': share.halted, 'last_trade': share.last_trade} for share in market.shares.values()]})
+         'level': share.level, 'halted': share.halted, 'last_trade': share.last_trade,
+         'unplayable': playing.refusal(share.sessions, share.traded_lately)} for share in market.shares.values()]})
 
 
 async def reports_of(ticker: str) -> list[dict[str, Any]]:

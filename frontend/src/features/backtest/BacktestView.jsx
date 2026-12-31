@@ -2,6 +2,7 @@ import React from "react";
 import { normalizeLanguage } from "../../shared/i18n.jsx";
 import { BacktestProvider } from "./Context.jsx";
 import { ChartCard } from "./chart/ChartCard.jsx";
+import { withShortName } from "./model/names.js";
 import { COPY, tradesNothing } from "./model/strategy.js";
 import { firstSecurity } from "./model/run.js";
 import { strategyName } from "./model/state.js";
@@ -46,7 +47,7 @@ function Backtest({ state, act, byLink, settings, securities, userId, apiFetch, 
   const items = securities.data?.items;
   const security = React.useMemo(() => {
     const listed = items?.find((item) => item.ticker === state.ticker);
-    return listed || (history ? { ticker: history.ticker, name: history.name, sector: history.sector, sector_label: history.sector_label, halted: history.halted, price: history.candles.at(-1)?.[4] } : null);
+    return listed || (history ? { ...withShortName({ ticker: history.ticker, name: history.name }), sector: history.sector, sector_label: history.sector_label, halted: history.halted, price: history.candles.at(-1)?.[4] } : null);
   }, [items, state.ticker, history]);
   React.useEffect(() => { if (history) remember(history.ticker); }, [history, remember]);
   useBacktestTour({ copy, section: places.section, setSection, setDrawing, tab: places.tab, setTab });
@@ -73,15 +74,15 @@ function Backtest({ state, act, byLink, settings, securities, userId, apiFetch, 
 function Screen({ lang, copy, apiFetch, userId, onSignIn, logos }) {
   const [state, act, byLink] = usePageState();
   const settings = useSettings(), listed = useSecurities(lang);
-  const securities = React.useMemo(() => (listed.data ? { ...listed, data: { ...listed.data, items: listed.data.items.map((item) => ({ ...item, logo: logos?.[item.ticker]?.logo_url })) } } : listed), [listed, logos]);
+  const securities = React.useMemo(() => (listed.data ? { ...listed, data: { ...listed.data, items: listed.data.items.map((item) => ({ ...withShortName(item), logo: logos?.[item.ticker]?.logo_url })) } } : listed), [listed, logos]);
   const items = listed.data?.items;
   React.useEffect(() => {
     const first = !state.ticker && items && firstSecurity(items);
-    if (first) act({ type: "ticker", ticker: first.ticker });
+    if (first) act({ type: "firstTicker", ticker: first.ticker });
   }, [state.ticker, items, act]);
   const simulating = state.mode === "sim";
-  const onAddress = React.useCallback(({ ticker, account = {} }) => {
-    if (ticker) act({ type: "ticker", ticker });
+  const onAddress = React.useCallback(({ played, account = {} }) => {
+    if (played !== undefined) act({ type: "played", ticker: played });
     for (const [key, value] of Object.entries(account)) act({ type: "account", key, value });
   }, [act]);
   return (

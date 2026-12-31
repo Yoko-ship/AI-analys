@@ -67,7 +67,7 @@ export function simSpec({ sim, calendar, ticket, copy, lang }) {
   };
   const withRsi = ticket.type === "rsi" || sim.orders.some(({ type }) => type === "rsi");
   const series = [
-    { key: "price", kind: "candle", data: bars.map(({ open, high, low, close }, i) => ({ time: times[i], open, high, low, close })), markers: markers(sim, times, first, lang), lines,
+    { key: "price", kind: "candle", data: bars.map(({ open, high, low, close }, i) => ({ time: times[i], open, high, low, close })), markers: markers(sim, times, first, lang), spreadLabels: true, lines,
       options: { upColor: UP, downColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, borderVisible: false, priceFormat: format, priceLineVisible: false, autoscaleInfoProvider } },
     line("sma", times, sma(closes, 50).slice(first), COLORS.sma, { options: { priceFormat: format } }),
     ...(withRsi ? [line("rsi", times, rsi(closes, 14).slice(first), COLORS.rsi, { pane: 1, lines: rsiLevels(sim.orders, ticket),

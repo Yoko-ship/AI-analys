@@ -15,6 +15,10 @@ export function openState(given) {
   const strategy = { ...EMPTY, ...(given.strategy || templateById(FIRST_TEMPLATE).strategy) };
   return {
     mode: given.mode === "sim" ? "sim" : "backtest", ticker: given.ticker || null, interval,
+    // The share the simulation is asked for, { ticker, link: by the address, not brought from the
+    // backtest }; the one it plays (null: a secret), undefined before it has said; and the share
+    // of the backtest when it said so: one chosen after that is brought along.
+    asked: given.mode === "sim" && given.ticker ? { ticker: given.ticker, link: true } : null, played: undefined, settled: null,
     period: ALLOWED[interval].includes(given.period) ? given.period : DEFAULT_PERIOD[interval],
     strategy, template: templateOf(strategy), from: templateOf(strategy),
     // What a link could not say, until the reader changes the strategy.
@@ -30,8 +34,12 @@ const withRules = (state, rules) => {
 const RULE = { buy: { left: of("rsi"), op: "lt", right: num(50) }, sell: { left: of("rsi"), op: "gt", right: num(60) } };
 
 const CHANGES = {
-  mode: (state, { mode }) => ({ ...state, mode }),
+  mode: (state, { mode }) => ({ ...state, mode, ...(mode === "sim" && state.mode !== "sim" && state.ticker && state.ticker !== state.settled ? { asked: { ticker: state.ticker, link: false } } : null) }),
   ticker: (state, { ticker }) => ({ ...state, ticker }),
+  // The first share of the list, which nobody has asked for.
+  firstTicker: (state, { ticker }) => ({ ...state, ticker, settled: ticker }),
+  // The simulation plays `ticker`, or a share it keeps secret; whatever it was asked for is dealt with.
+  played: (state, { ticker }) => { const known = ticker || state.ticker; return { ...state, ticker: known, played: ticker, settled: known, asked: null }; },
   interval: (state, { interval }) => (ALLOWED[interval] ? { ...state, interval, period: ALLOWED[interval].includes(state.period) ? state.period : DEFAULT_PERIOD[interval] } : state),
   period: (state, { period }) => (ALLOWED[state.interval].includes(period) ? { ...state, period } : state),
   // The reader's risk stays: strategies are compared with the same one.

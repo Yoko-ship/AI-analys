@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clamp, numberText, parseNumber } from "../frontend/src/features/backtest/ui/numberText.js";
+import { fieldProblem, numberText, parseNumber } from "../frontend/src/features/backtest/ui/numberText.js";
 import { amount, dateText, duration, percent, shares } from "../frontend/src/features/backtest/model/format.js";
 import { change, openState, strategyName } from "../frontend/src/features/backtest/model/state.js";
 import { sameStrategy, suggestedName } from "../frontend/src/features/backtest/model/strategy.js";
 import { findSecurities, matchParts } from "../frontend/src/features/backtest/model/search.js";
-import { mergeEvents } from "../frontend/src/features/backtest/model/events.js";
+import { mergeEvents, overLogo } from "../frontend/src/features/backtest/model/events.js";
+import { withShortNames } from "../frontend/src/features/backtest/model/names.js";
 import { sortRows } from "../frontend/src/features/backtest/model/sorting.js";
 
 const plain = (text) => text.replace(/\s/g, " ");
@@ -16,7 +17,6 @@ test("a number half typed is not a number yet, and a comma is a decimal mark", (
   assert.equal(parseNumber("10 000 000"), 1e7);
   assert.equal(parseNumber(""), null);
   for (const text of ["-", "5a", "1.2.3", ","]) assert.ok(Number.isNaN(parseNumber(text)), text);
-  assert.equal(clamp(5, 10, 20), 10);
 });
 
 test("a field at rest reads as the reader's own number", () => {
@@ -104,6 +104,47 @@ test("the search goes by the ticker's beginning, the ticker, the name and the in
   assert.deepEqual(open.items.slice(0, 2).map((item) => item.ticker), ["AURT", "URTS"]);
   assert.equal(open.recent, 2);
   assert.equal(open.items.length, ITEMS.length, "a recent one is not listed twice");
+});
+
+const NAMED = withShortNames([
+  { ticker: "HMKB", name: "\"HAMKORBANK\" aksiyadorlik-tijorat banki", sector_label: "Банки" }, { ticker: "UZTL", name: "\"O‘zbektelekom\" aksiyadorlik kompaniyasi", sector_label: "Связь" },
+  { ticker: "KVTS", name: "\"Kvarts\" aksiyadorlik jamiyati", sector_label: "Стройматериалы" }, { ticker: "IPTB", name: "\"Ipoteka-bank\" aksiyadorlik tijorat ipoteka banki", sector_label: "Банки" },
+]);
+
+test("a security is found by its Russian name, by its short one and by the full one", () => {
+  const named = (query) => findSecurities(NAMED, query).items.map((item) => item.ticker);
+  for (const [query, ticker] of [["хамкор", "HMKB"], ["Хамкорбанк", "HMKB"], ["узбектелеком", "UZTL"], ["кварц", "KVTS"], ["ипотека", "IPTB"], ["Kvarts", "KVTS"], ["aksiyadorlik kompaniyasi", "UZTL"]]) assert.equal(named(query)[0], ticker, query);
+  assert.deepEqual(named("связь"), ["UZTL"], "the industry is still looked in");
+  assert.deepEqual(named("абракадабра"), []);
+  assert.deepEqual(matchParts("Hamkorbank", "хамкор"), ["Hamkorbank", "", ""], "nothing is marked where the letters are others");
+});
+
+test("the official name is written short and kept whole beside it", () => {
+  assert.deepEqual(NAMED.map(({ name }) => name), ["Hamkorbank", "O‘zbektelekom", "Kvarts", "Ipoteka-bank"]);
+  assert.match(NAMED[1].fullName, /aksiyadorlik kompaniyasi/);
+});
+
+test("a field says what may be typed in it, and what the calculation goes on with", () => {
+  const stop = { min: 0, max: 99, optional: true, value: 8, lang: "ru" }, capital = { min: 1000, max: 1e13, whole: true, value: 1e7, lang: "ru" };
+  const say = (text, field, left = true) => { const found = fieldProblem(text, field, left); return found && plain(found); };
+  assert.equal(say("-5", stop), "Число от 0 до 99 или пусто. В расчёте остаётся 8.");
+  assert.equal(say("500", stop), "Число от 0 до 99 или пусто. В расчёте остаётся 8.");
+  assert.equal(say("abc", { ...stop, value: 0 }), "Число от 0 до 99 или пусто. В расчёте: не задано.");
+  assert.equal(say("0", capital, false), "Целое число от 1 000 до 10 000 000 000 000. В расчёте остаётся 10 000 000.");
+  assert.match(say("5,5", capital), /^Целое число/);
+  assert.equal(say("", capital), null, "an emptied field shows its number again");
+  assert.equal(say("abc", { ...stop, kept: false }), "Число от 0 до 99 или пусто.");
+  for (const text of ["", "8", "0,5", "0,", "99"]) assert.equal(say(text, stop), null, text);
+  // Half typed is not wrong while it is being typed; left so, it is.
+  for (const text of ["1", "10", "250"]) assert.equal(say(text, capital, false), null, text);
+  assert.ok(say("250", capital));
+  assert.equal(say("-", { min: -1e12, max: 1e12, value: 5, lang: "ru" }, false), null);
+  assert.equal(say("x", { min: -1e12, max: 1e12, value: 5, lang: "ru" }), "Введите число. В расчёте остаётся 5.");
+  for (const lang of ["uz", "en"]) assert.doesNotMatch(fieldProblem("abc", { ...stop, lang }, true), /[А-Яа-я]/);
+});
+
+test("a badge over the library's name stands higher, and only where that name is", () => {
+  assert.deepEqual([overLogo(8), overLogo(50), overLogo(58), overLogo(300)], [true, true, false, false]);
 });
 
 test("what matched is marked", () => {

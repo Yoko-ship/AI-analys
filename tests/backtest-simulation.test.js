@@ -362,3 +362,89 @@ test("at the end the reader who bought everything on the first day and kept it h
   close(standing(state).changePct, standing(state).buyHoldPct);
   close(state.trades.at(-1).price, 130 * 0.98);
 });
+
+// ---- money already in orders
+
+const spentOn = (state) => state.trades.filter(({ side }) => side === "buy").reduce((sum, { quantity, price, fee }) => sum + quantity * price + fee, 0);
+
+test("money in a waiting purchase is not offered to the next one, and comes back when it is withdrawn", () => {
+  const market = { side: "buy", type: "market", unit: "pct", amount: 100 };
+  let state = order(start({ feePct: 1 }), { type: "limit", price: 90, unit: "sum", amount: 6e5 });
+  const said = preview(state, market);
+  assert.deepEqual([said.waiting, said.quantity], [6e5, Math.floor(4e5 / 101)]);
+  close(said.spend + said.cashAfter, 4e5);
+  assert.equal(preview(state, { ...market, amount: 50 }).quantity, Math.floor(2e5 / 101), "a per cent is of what is left");
+  assert.equal(preview(state, { ...market, type: "limit", price: 95, unit: "sum", amount: 5e5 }).quantity, Math.floor(4e5 / 95.95), "a sum is cut to what is left");
+  assert.equal(preview(state, { ...market, type: "limit", price: 95, unit: "shares", amount: 5000 }).error.code, "money");
+  assert.equal(preview(cancel(state, state.orders[0].id), market).waiting, 0);
+  state = step(state, bar([95, 95, 85, 95]));
+  assert.deepEqual([preview(state, market).waiting, state.orders.length], [0, 0], "filled, it holds nothing");
+  assert.equal(preview(order(start(), {}), market).error.code, "money", "all of it is in one order");
+});
+
+test("a sale is not told of money in purchases", () => {
+  const state = order(run(order(start(), { unit: "shares", amount: 100 }), [100]), { type: "limit", price: 90, unit: "sum", amount: 1e5 });
+  assert.equal(preview(state, { side: "sell", type: "market", unit: "pct", amount: 100 }).error, null);
+});
+
+test("two purchases in a row never spend more than there is, and each gets what it was promised", () => {
+  for (const first of [{ unit: "pct", amount: 50 }, { unit: "sum", amount: 5e5 }, { unit: "shares", amount: 5000 }, { type: "limit", price: 100, unit: "pct", amount: 50 }]) {
+    let state = order(start(), first);
+    const second = preview(state, { side: "buy", type: "market", unit: "pct", amount: 100 });
+    state = order(state, {});
+    state = step(state, bar(100));
+    assert.deepEqual([second.quantity, state.quantity, state.cash], [5000, 10000, 0], JSON.stringify(first));
+  }
+  // The later one fills first: the earlier still has its own half.
+  let state = order(order(start(), { type: "limit", price: 80, unit: "pct", amount: 50 }), {});
+  state = step(state, bar(100));
+  assert.deepEqual([state.quantity, state.cash], [5000, 5e5]);
+  state = step(state, bar([85, 85, 79, 80]));
+  assert.deepEqual([state.quantity, state.cash], [5000 + 6250, 0]);
+});
+
+test("whatever is ordered, the cash never goes below zero and no order takes another's money", () => {
+  const rows = walk(200, 77, { price: 1000 });
+  let state = start({ feePct: 0.5, minFee: 500, slippagePct: 1, liquidity: true, capital: 3e6 }, rows.slice(0, 30));
+  rows.slice(30).forEach((row, i) => {
+    const now = state.bars.at(-1).close, tickets = [{ unit: "pct", amount: 40 }, { type: "limit", price: now * 0.98, unit: "sum", amount: 9e5 }, { type: "stop", price: now * 1.02, unit: "pct", amount: 100 }, { unit: "shares", amount: 700 }, { type: "rsi", above: false, rsi: 45, unit: "shares", amount: 300 }];
+    for (const ticket of [tickets[i % 5], tickets[(i * 3 + 1) % 5]]) {
+      const { spend, cashAfter, waiting } = preview(state, { side: "buy", ...ticket });
+      if (spend) assert.ok(spend + waiting + cashAfter <= state.cash + 1e-6 || waiting > state.cash, `day ${i}`);
+      state = order(state, ticket);
+    }
+    if (i % 11 === 4 && state.quantity) state = place(state, { side: "sell", type: "market", unit: "pct", amount: 100 });
+    if (i % 29 === 8) state = state.orders.reduce((left, { id }) => cancel(left, id), state);
+    state = step(state, bar([...row, 2500 + (i % 9) * 800], { level: 2 }));
+    assert.ok(state.cash >= -1e-6, `day ${i}: ${state.cash}`);
+  });
+  assert.ok(state.trades.length > 50 && spentOn(state) > 3e6);
+});
+
+test("an order gathered over days holds only what it has still to buy", () => {
+  let state = order(start({ liquidity: true }), { unit: "shares", amount: 250 });
+  state = step(state, bar(100, { volume: 1000 }));
+  assert.equal(preview(state, { side: "buy", type: "market", unit: "pct", amount: 100 }).waiting, 15000);
+});
+
+test("orders of a game kept from before hold their money too, and still fill", () => {
+  const old = (state) => ({ ...state, orders: state.orders.map(({ money: _money, ...rest }) => rest) });
+  let state = old(order(start(), { unit: "pct", amount: 60 }));
+  assert.equal(preview(state, { side: "buy", type: "market", unit: "pct", amount: 100 }).waiting, 6e5);
+  const twice = { ...state, orders: [...state.orders, { ...state.orders[0], id: 99, amount: 100 }] };
+  assert.deepEqual([step(twice, bar(100)).quantity, step(twice, bar(100)).cash], [10000, 0]);
+  state = step(state, bar(100));
+  assert.equal(state.quantity, 6000);
+});
+
+test("less than one share costs is said so, with what it costs; money that is not there is another thing", () => {
+  const why = (state, ticket) => { const { error } = preview(state, { side: "buy", type: "market", unit: "sum", amount: 1000, ...ticket }); return error && [error.code, error.text.ru]; };
+  const state = start({ capital: 7e6, feePct: 0.35 }, [2020]);
+  assert.deepEqual(why(state, {}), ["tiny", "Меньше цены одной акции: 2 028 сум"]);   // 2 027,07 with the fee: 2 027 would not buy it
+  assert.equal(preview(state, { side: "buy", type: "market", unit: "sum", amount: 2028 }).quantity, 1);
+  assert.deepEqual(why(state, { unit: "pct", amount: 0.01 })[0], "tiny");
+  assert.deepEqual(why(state, { type: "limit", price: 1500 })[1], "Меньше цены одной акции: 1 506 сум");
+  assert.deepEqual(why(start({ capital: 1000 }, [2020]), {}), ["money", "Не хватает денег"]);
+  assert.deepEqual(why(order(state, {  }), {}), ["money", "Не хватает денег"], "all the money is in an order");
+  assert.deepEqual(why(start({ capital: 7e6 }, [0.0123]), { amount: 0.01 })[1], "Меньше цены одной акции: 0,0123 сум");
+});

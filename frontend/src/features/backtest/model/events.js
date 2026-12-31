@@ -23,6 +23,10 @@ export function eventsOn(history, bars, { reports, dividends }) {
 
 export const MERGE_PX = 22;
 
+/** The right edge of the library's logo in the corner of a chart's last pane (lwCanvas.css), and half a badge. */
+const LOGO = 44, HALF = 12;
+export const overLogo = (x) => x - HALF < LOGO;
+
 /** Badges from [{ x, event }]: one nearer than 22 px to the badge before it joins that badge. */
 export function mergeEvents(placed) {
   const badges = [];

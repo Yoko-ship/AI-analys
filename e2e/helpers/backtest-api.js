@@ -29,20 +29,24 @@ const SHARES = [
 ];
 const TICKERS = new Map(SHARES.map((one) => [one.history.ticker, one]));
 
+// Why the simulation refuses a share, as the server counts it.
+const UNPLAYABLE = { THIN: { code: "thin", has: 7, need: 20, of: 60 }, NEWS: { code: "short", has: 30, need: 60 } };
+const NEVER = { ticker: "NEVR", name: "\"TOSHKENT GAZ BALLON\" aksiyadorlik jamiyati", sector: "metals", sector_label: "Металлургия", type: "ordinary", price: null, change_pct: null, change_year_pct: null, level: null, halted: false, last_trade: null,
+  unplayable: { code: "short", has: 0, need: 60 } };
 const ITEMS = SHARES.map(({ history, sectorLabel, level }) => {
   const [before, last] = history.candles.slice(-2);
   return { ticker: history.ticker, name: history.name, sector: history.sector, sector_label: sectorLabel, type: "ordinary", price: last[4], change_pct: (last[4] / before[4] - 1) * 100,
-    change_year_pct: 18.4, level, halted: history.halted, last_trade: history.last_trade };
+    change_year_pct: 18.4, level, halted: history.halted, last_trade: history.last_trade, unplayable: UNPLAYABLE[history.ticker] || null };
 });
 const SECTORS = { uz: { banks: "Banklar", exchange: "Birja", metals: "Metallurgiya", leasing: "Lizing" }, en: { banks: "Banks", exchange: "Exchange", metals: "Metallurgy", leasing: "Leasing" } };
-const sectorIn = (lang, item) => ({ ...item, sector_label: SECTORS[lang]?.[item.sector] || TICKERS.get(item.ticker).sectorLabel });
+const sectorIn = (lang, item) => ({ ...item, sector_label: SECTORS[lang]?.[item.sector] || TICKERS.get(item.ticker)?.sectorLabel || item.sector_label });
 const MINUTES = minuteTrades(DAYS.at(-1), []).concat(...DAYS.slice(-25).map((day, i) => minuteTrades(day, every(4), 1000 + i * 12)));
 
 /**
  * Answers for everything the page asks. `fail`: a set of path prefixes answered with 503,
- * which the test may change as it goes; `kept`: the member's strategies.
+ * which the test may change as it goes; `never`: the list has a share that has never traded; `kept`: the member's strategies.
  */
-export async function backtestApi(page, { member = false, theme = "light", language = "ru", fail = new Set(), kept = [], histories = {}, settings = {} } = {}) {
+export async function backtestApi(page, { member = false, theme = "light", language = "ru", fail = new Set(), never = false, kept = [], histories = {}, settings = {} } = {}) {
   const calls = [];
   let nextId = 100;
   await page.addInitScript(([signedIn, colours, lang]) => {
@@ -59,7 +63,7 @@ export async function backtestApi(page, { member = false, theme = "light", langu
     const lang = url.searchParams.get("lang") || "ru";
     const history = (ticker) => (histories[ticker] ? { ...TICKERS.get(ticker)?.history, ...histories[ticker] } : TICKERS.get(ticker)?.history);
     if (path === "/api/backtest/settings") return route.fulfill({ json: { ok: true, ...SETTINGS, ...settings } });
-    if (path === "/api/backtest/securities") return route.fulfill({ json: { ok: true, as_of: LAST, items: ITEMS.map((item) => sectorIn(lang, item)) } });
+    if (path === "/api/backtest/securities") return route.fulfill({ json: { ok: true, as_of: LAST, items: (never ? [...ITEMS, NEVER] : ITEMS).map((item) => sectorIn(lang, item)) } });
     if (path.startsWith("/api/backtest/history/")) {
       const found = history(decodeURIComponent(path.split("/").at(-1)));
       return found ? route.fulfill({ json: sectorIn(lang, found) }) : route.fulfill({ status: 404, json: { ok: false } });

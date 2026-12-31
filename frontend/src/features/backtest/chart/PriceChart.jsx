@@ -58,7 +58,7 @@ export function PriceChart({ onHover, onZoom, resetToken, onReset, drawing }) {
         <div className="cdt-stage" ref={stage} data-testid="bt-chart" data-markers={spec.series[0].markers.length}>
           <LwCanvas spec={spec} height={height} lang={lang} viewKey={viewKey} initialView={view} resetToken={resetToken} explore={explore} drawing={drawings.canvas} pan={!drawings.state.tool}
             aria-label={copy.chart.label(state.ticker)} onHover={(point) => onHover(point ? point.index : null)} onRange={onRange}
-            overlay={events.length ? (layout) => <EventBadges events={events} layout={layout} /> : null} />
+            overlay={events.length ? (layout) => <EventBadges events={events} layout={layout} logo={!panesHeight} /> : null} />
           <DrawingStatus drawings={drawings} lang={lang} colors={DRAWING_COLORS} />
           <DrawingText drawings={drawings} lang={lang} />
         </div>

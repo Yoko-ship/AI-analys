@@ -1,6 +1,6 @@
 import React from "react";
 import { useBacktest } from "../Context.jsx";
-import { amount, percent, plain, share } from "../model/format.js";
+import { amount, percent, plain, points, share } from "../model/format.js";
 import { tone } from "./tone.js";
 
 const FIGURES = ["net", "hold", "diff", "drawdown", "cagr", "count", "won", "profitFactor", "sharpe"];
@@ -34,7 +34,7 @@ function Figures({ row, widest }) {
   return (
     <>
       <td className={tone(row.net)}>{percent(row.net, lang)}<i className="bt-bar" aria-hidden="true" style={{ width: `${(part * 50).toFixed(1)}px` }} /></td>
-      <td className={tone(row.hold)}>{percent(row.hold, lang)}</td><td className={tone(row.diff)}>{percent(row.diff, lang)}</td><td className={tone(row.drawdown)}>{percent(row.drawdown, lang)}</td>
+      <td className={tone(row.hold)}>{percent(row.hold, lang)}</td><td className={tone(row.diff)}>{points(row.diff, lang)}</td><td className={tone(row.drawdown)}>{percent(row.drawdown, lang)}</td>
       <td className={tone(row.cagr)}>{percent(row.cagr, lang)}</td><td>{row.count}</td><td>{share(row.won, lang)}</td><td>{stats.profitFactor === Infinity ? "∞" : plain(stats.profitFactor, lang)}</td><td>{plain(row.sharpe, lang)}</td>
     </>
   );
@@ -45,7 +45,7 @@ function Member({ member, onOpen, measured }) {
   return (
     <tr className="is-member" onClick={() => onOpen(member.ticker)} data-row={member.ticker}>
       <th scope="row"><button type="button">{member.ticker}</button></th>
-      {stats ? <><td className={tone(stats.netPct)}>{percent(stats.netPct, lang)}</td><td className={tone(member.buyHoldPct)}>{percent(member.buyHoldPct, lang)}</td><td className={tone(member.difference)}>{percent(member.difference, lang)}</td>
+      {stats ? <><td className={tone(stats.netPct)}>{percent(stats.netPct, lang)}</td><td className={tone(member.buyHoldPct)}>{percent(member.buyHoldPct, lang)}</td><td className={tone(member.difference)}>{points(member.difference, lang)}</td>
         <td className={tone(stats.maxDrawdownPct)}>{percent(stats.maxDrawdownPct, lang)}</td><td className={tone(stats.cagr)}>{percent(stats.cagr, lang)}</td><td>{stats.trades}</td><td>{stats.trades ? share(stats.winRate, lang) : "—"}</td><td>{stats.profitFactor === Infinity ? "∞" : plain(stats.profitFactor, lang)}</td><td>{plain(stats.sharpe, lang)}</td></>
         : <td colSpan={FIGURES.length} className="is-text">{member.ineligible.text[lang]}</td>}
       {measured && <MeasureCells measures={member.measures} />}

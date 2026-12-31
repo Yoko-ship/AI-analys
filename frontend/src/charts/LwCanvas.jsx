@@ -11,6 +11,7 @@ import {
 } from "./lwCore.js";
 import { FADE_MS, PANE_MS, ZOOM_MS, appear, easeOut, isStill, play } from "./motion.js";
 import { drawingLayer } from "./drawingGestures.js";
+import { MarkerLabelsPrimitive } from "./markerLabels.js";
 import { chartDay, chartTick } from "../lib/dayMonth.js";
 import "./lwCanvas.css";
 import { RIGHT_GAP, gapAfter, gapWithin, isAtEnd, panRange, refit, restingPlace, takesWheel, wheelFactor, zoomRange } from "./chartZoom.js";
@@ -38,6 +39,7 @@ const LINES = new Set(["line", "area", "baseline"]);
  *
  * spec = {
  *   series: [{ key, kind, pane, data, options, markers, glyphs, segments, boxes, lines, scale }],
+ *   (`spreadLabels`: the texts of `markers` keep off one another, markerLabels.js),
  *   main: key of the series the crosshair, clicks and the visible range read,
  *   panes: [{ key, height, title }] for panes 1…n (pane 0 takes the rest),
  *   (a `paneTitles` prop, one entry per sub-pane, overrides a title in place —
@@ -788,8 +790,13 @@ export default function LwCanvas({
       api.setData(item.data);
       live.series.set(item.key, api);
       if (item.markers?.length) {
-        const m = createSeriesMarkers(api, item.markers);
+        const m = createSeriesMarkers(api, item.spreadLabels ? item.markers.map(({ text: _text, ...marker }) => marker) : item.markers);
         live.detach.push(() => m.detach());
+        if (item.spreadLabels) {
+          const p = new MarkerLabelsPrimitive(item.markers, item.data);
+          api.attachPrimitive(p);
+          live.detach.push(() => api.detachPrimitive(p));
+        }
       }
       if (item.boxes?.length) {
         const p = new BoxesPrimitive(item.boxes);

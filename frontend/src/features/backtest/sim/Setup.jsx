@@ -7,34 +7,35 @@ import { Pills } from "../ui/Choice.jsx";
 import { Icon } from "../ui/Icon.jsx";
 import { useSim } from "./Context.jsx";
 import { GOAL, STARTS } from "./keep.js";
+import { Question } from "./Question.jsx";
 
 // Today's prices would tell how the story ends.
 const withoutPrices = ({ price: _price, change_pct: _change, change_year_pct: _year, ...item }) => item;
 
-function Search({ ticker, onPick }) {
-  const { securities, copy, lang } = useSim();
+/** The share by lot, the first row of the list, and the shares; one that cannot be played says why. */
+function Search() {
+  const { securities, played: ticker, choose, copy, words, lang } = useSim(), t = words.setup;
   const [recent] = useRecent(), searchRef = React.useRef(null);
   const items = React.useMemo(() => securities?.map(withoutPrices), [securities]);
-  const value = { state: { ticker }, copy, lang, securities: { data: items ? { items } : null, failed: false }, security: items?.find((item) => item.ticker === ticker) || null, recent, openSecurity: onPick, searchRef };
-  return <BacktestProvider value={value}><Security /></BacktestProvider>;
+  const value = { state: { ticker }, copy, lang, securities: { data: items ? { items } : null, failed: false }, security: items?.find((item) => item.ticker === ticker) || null, recent, openSecurity: choose, searchRef };
+  const refusalOf = ({ unplayable }) => unplayable && t.refused[unplayable.code]?.(unplayable);
+  return (
+    <BacktestProvider value={value}>
+      {!ticker && <div className="sim-lot" data-testid="sim-lot"><Icon name="dices" /><p><b>{t.lot}</b><small>{t.lotNote}</small></p></div>}
+      <Security lead={{ icon: "dices", title: t.lot, text: t.lotNote, chosen: !ticker, onPick: () => choose(null) }} refusalOf={refusalOf}><Question /></Security>
+    </BacktestProvider>
+  );
 }
 
 /** Which share, from when and with what account; the goal is changed here too (§6д). */
 export function Setup() {
-  const { prefs, prefer, address, setAddress, game, later, restart, copy, words, lang, goalRef, account } = useSim(), t = words.setup;
-  const [choosing, setChoosing] = React.useState(false);
-  const byLot = prefs.hidden && !prefs.pick;
+  const { prefs, prefer, setAddress, game, later, restart, copy, words, lang, goalRef, account } = useSim(), t = words.setup;
   const set = (key) => (value) => setAddress({ account: { [key]: value } });
   const orNone = (key) => (value) => set(key)(value || null);
   const row = (key, label, rest) => <NumberRow label={label} value={account[key]} onChange={set(key)} lang={lang} testId={`sim-set-${key}`} {...rest} />;
-  const pick = (ticker) => { setChoosing(false); if (prefs.hidden) prefer({ pick: ticker }); else setAddress({ ticker }); };
   return (
     <div className="bt-section-body sim-setup">
-      <SwitchRow label={t.hidden} on={prefs.hidden} onChange={(hidden) => prefer({ hidden })} testId="sim-hidden" />
-      {byLot && !choosing ? (
-        <div className="sim-lot"><Icon name="dices" /><p><b>{t.lot}</b><small>{t.lotNote}</small></p><button type="button" className="bt-link is-accent" onClick={() => setChoosing(true)}>{t.chosen}</button></div>
-      ) : <Search ticker={prefs.hidden ? prefs.pick : address.ticker} onPick={pick} />}
-      {prefs.hidden && (prefs.pick || choosing) && <button type="button" className="bt-link is-accent" onClick={() => { setChoosing(false); prefer({ pick: null }); }}><Icon name="dices" size={15} />{t.toLot}</button>}
+      <Search />
       <div className="sim-field"><span className="sim-label">{t.start}</span>
         <Pills value={prefs.start} label={t.start} testId="sim-start" onChange={(start) => prefer({ start })} options={STARTS.map((key) => ({ key, label: t.starts[key] }))} /></div>
       <div>

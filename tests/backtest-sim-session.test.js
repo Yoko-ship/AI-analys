@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSession, PACES } from "../frontend/src/features/backtest/sim/session.js";
+import { playedOf } from "../frontend/src/features/backtest/sim/played.js";
 import { SETTINGS } from "./backtest-history.js";
 
 const ACCOUNT = { capital: 1e6, feePct: 0, minFee: null, slippagePct: 0, liquidity: false, participationPct: 10, dividendTaxPct: null };
@@ -282,4 +283,50 @@ test("the card of a day gone by stops the time, so that it can be read", async (
   session.closeCard();
   assert.equal(session.get().card, null);
   session.close();
+});
+
+const named = (session, ticker) => session.begin({ ticker, hidden: !ticker, start: "3y", account: ACCOUNT, settings: SETTINGS });
+const pickKept = (store) => JSON.parse(store.get("uz_backtest_sim_prefs") || "{}").pick;
+
+test("another share is the choice only once its game has begun, and comes back with the old game", async () => {
+  const { session, store, refuse } = await begun();
+  session.place(BUY);
+  await session.next();
+  const { game } = session.get();
+  refuse({ status: 422, body: { detail: { code: "short" } } });
+  assert.equal(await named(session, "UZTL"), false);
+  assert.deepEqual([session.get().game, session.get().prefs.pick, session.get().trouble.code], [game, null, "short"], "a start that failed changes nothing");
+  refuse(null);
+  assert.equal(await named(session, "UZTL"), true);
+  assert.deepEqual([session.get().game.security.ticker, session.get().prefs.pick, pickKept(store)], ["UZTL", "UZTL", "UZTL"]);
+  session.back();
+  assert.deepEqual([session.get().game, session.get().prefs.pick, pickKept(store)], [game, null, null]);
+});
+
+test("no share for a random start is a trouble of its own", async () => {
+  const { session, refuse } = table();
+  refuse({ status: 503, body: { detail: { code: "nothing" } } });
+  await named(session, null);
+  assert.deepEqual([session.get().phase, session.get().trouble.code], ["refused", "nothing"]);
+});
+
+test("what was kept with the old switch: hidden without a share is a random one, with a share that share", () => {
+  const read = (kept) => { const store = new Map([["uz_backtest_sim_prefs", JSON.stringify(kept)]]); return table({ store }).session.get().prefs; };
+  assert.equal(read({ hidden: true, pick: null }).pick, null);
+  assert.equal(read({ hidden: true, pick: "UZTL", start: "1y" }).pick, "UZTL");
+  assert.equal(read({ hidden: false }).pick, null);
+  assert.equal("hidden" in read({ hidden: true }), false);
+});
+
+test("a game begun hidden with a share the reader had chosen goes on hidden to its end", async () => {
+  const { session, store } = table();
+  await session.begin({ ticker: "AAAA", hidden: true, start: "3y", account: ACCOUNT, settings: SETTINGS });
+  session.place(BUY);
+  await session.next();
+  const later = table({ store }).session;
+  assert.equal(later.resume(), true);
+  assert.deepEqual([later.get().game.hidden, later.get().game.security, later.get().game.setup.ticker], [true, null, "AAAA"]);
+  assert.equal(playedOf(later.get().game), null, "nothing on the page names it");
+  await later.next();
+  assert.equal(later.get().game.sim.day, 2);
 });

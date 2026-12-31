@@ -3,7 +3,7 @@ import LwCanvas from "../../../charts/LwCanvas.jsx";
 import { ChartDrawingTools, DrawingStatus, DrawingText } from "../../../shared/ChartDrawingTools.jsx";
 import { useChartDrawings } from "../../../shared/useChartDrawings.js";
 import { DRAWING_COLORS, DRAWING_KEYS } from "../chart/PriceChart.jsx";
-import { mergeEvents } from "../model/events.js";
+import { mergeEvents, overLogo } from "../model/events.js";
 import { useLayers } from "../ui/Layers.jsx";
 import { isSeen } from "../ui/motion.js";
 import { useSim } from "./Context.jsx";
@@ -16,7 +16,7 @@ const MOST_IN_VIEW = 120, REOPENS_MS = 300;
 const LETTER = { report: "reportLetter", dividend: "dividendLetter" };
 
 /** E and Д on the days of reports and dividends; a press opens their card. */
-function Badges({ badges, layout }) {
+function Badges({ badges, layout, logo }) {
   const { copy, words, session, state: { card }, calendar, sim } = useSim();
   const placed = badges.map((event) => ({ event, x: layout.x(event.time) })).filter(({ x }) => x != null && x >= 0 && x <= layout.width);
   return (
@@ -25,7 +25,7 @@ function Badges({ badges, layout }) {
         const [first] = events, days = [...new Set(events.map(({ day }) => day))], many = events.length > 1;
         const label = `${many ? `${copy.events.several}: ${events.length}` : copy.events[first.type]}, ${calendar.name(sim.start + first.day)}`;
         const open = Boolean(card?.held) && String(card.days) === String(days);
-        return <button key={first.key} type="button" className={`bt-event-badge ${many ? "is-many" : `is-${first.type}`}`} style={{ left: `${x}px` }} aria-label={label} aria-expanded={open} data-events={events.length}
+        return <button key={first.key} type="button" className={`bt-event-badge ${many ? "is-many" : `is-${first.type}`} ${logo && overLogo(x) ? "is-raised" : ""}`} style={{ left: `${x}px` }} aria-label={label} aria-expanded={open} data-events={events.length}
           onClick={() => (open ? session.closeCard() : session.showCard(days))}>{many ? events.length : copy.events[LETTER[first.type]]}</button>;
       })}
     </div>
@@ -84,7 +84,7 @@ export function SimChart({ drawing, spotRef, children }) {
           <div className="cdt-stage" ref={stage} data-testid="sim-chart" data-candles={bars.length} data-markers={spec.series[0].markers.length} data-lines={spec.series[0].lines.map(({ title }) => title).join()}>
             <LwCanvas spec={spec} height={(phone ? 280 : 380) + paneHeight} lang={lang} axis={calendar.axis || null} viewKey={game.id} initialView={view} resetToken={resets} followNewBars explore={explore} drawing={drawings.canvas} pan={!drawings.state.tool}
               aria-label={words.chart.label} onHover={(point) => setHover(point ? point.index : null)} onRange={onRange}
-              overlay={badges.length ? (layout) => <Badges badges={badges} layout={layout} /> : null} />
+              overlay={badges.length ? (layout) => <Badges badges={badges} layout={layout} logo={!paneHeight} /> : null} />
             <DrawingStatus drawings={drawings} lang={lang} colors={DRAWING_COLORS} />
             <DrawingText drawings={drawings} lang={lang} />
             {children}

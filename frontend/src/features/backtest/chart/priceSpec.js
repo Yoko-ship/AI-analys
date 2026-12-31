@@ -78,7 +78,7 @@ export function priceSpec({ set, strategy, shown, trades, context, copy, lang })
       series: [
         { key: "price", kind: "candle", data: set.bars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })),
           options: { upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceFormat: aboveZero(priceFormatFor(set.bars.at(-1)?.close, lang)), priceLineVisible: false },
-          markers: tradeMarkers(trades, times, copy, lang), scale: { scaleMargins: { top: 0.12, bottom: 0.14 } } },
+          markers: tradeMarkers(trades, times, copy, lang), spreadLabels: true, scale: { scaleMargins: { top: 0.12, bottom: 0.14 } } },
         ...overlays.map((overlay) => overlay.series),
         ...keys.flatMap((key, i) => (key === "vol" ? volumePane(input, times, i + 1, lang) : linePane(input, key, times, i + 1, lang))),
       ],

@@ -8,6 +8,7 @@ import { simSpec } from "../frontend/src/features/backtest/sim/simSpec.js";
 import { flightsOf, saidOf } from "../frontend/src/features/backtest/sim/effects.js";
 import { cardsOf } from "../frontend/src/features/backtest/sim/cards.js";
 import { goalText } from "../frontend/src/features/backtest/sim/goal.js";
+import { historyRows } from "../frontend/src/features/backtest/sim/historyRows.js";
 import { arc } from "../frontend/src/features/backtest/ui/motion.js";
 import { SETTINGS } from "./backtest-history.js";
 
@@ -175,4 +176,50 @@ test("a plaque goes in an arc over both ends, whole until half way, small and go
   assert.ok(frames.every(({ offset }, i) => !i || offset > frames[i - 1].offset));
   assert.deepEqual([frames[9].opacity, size(frames[9])], [1, 1]);
   assert.deepEqual([frames.at(-1).opacity, size(frames.at(-1))], [0, 0.35]);
+});
+
+test("an order gathered over days is one row: the average price, the whole quantity, how long it took", () => {
+  const thin = (price) => day(price, { open: price, volume: 1000 });
+  let sim = place(simOf(80, { feePct: 1 }), { side: "buy", type: "market", unit: "shares", amount: 300 });
+  for (const price of [100, 110, 120]) sim = step(sim, thin(price));
+  sim = step(place(sim, { side: "sell", type: "market", unit: "shares", amount: 150 }), thin(130));
+  sim = step(sim, thin(140));
+  const [sale, purchase, ...rest] = historyRows(sim.trades);
+  assert.equal(sim.trades.length, 5);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([purchase.side, purchase.quantity, purchase.price, purchase.days, purchase.day, purchase.pnl], ["buy", 300, 110, 3, 3, null]);
+  assert.deepEqual([sale.side, sale.quantity, sale.days, sale.part], ["sell", 150, 2, true]);
+  assert.ok(Math.abs(sale.price - (100 * 130 + 50 * 140) / 150) < 1e-9);
+  const sold = sim.trades.filter(({ side }) => side === "sell");
+  assert.ok(Math.abs(sale.pnl - sold.reduce((sum, { pnl }) => sum + pnl, 0)) < 1e-9);
+  assert.ok(Math.abs(sale.pnlPct - sale.pnl / (150 * sim.average) * 100) < 1e-6);
+  assert.ok(Math.abs(purchase.fee - 330) < 1e-9);
+});
+
+test("trades without an order, dividends and those of an older game stay on their own, as they were", () => {
+  const trade = (n, rest) => ({ n, day: n, side: "buy", reason: "market", quantity: 10, price: 100, fee: 1, pnl: null, pnlPct: null, part: false, ...rest });
+  const trades = [trade(1), trade(2), trade(3, { order: 1 }), trade(4, { order: 1, side: "dividend", pnl: 5, pnlPct: 2 }), trade(5, { order: 7, side: "sell", pnl: 0, pnlPct: 0 })];
+  const rows = historyRows(trades);
+  assert.deepEqual(rows.map(({ n }) => n), [5, 4, 3, 2, 1]);
+  assert.ok(rows.every(({ days, price, quantity }) => days === 1 && price === 100 && quantity === 10));
+});
+
+test("the button says what was asked for; only an order in shares promises their number", () => {
+  const { ticket } = ru.sim;
+  assert.equal(ticket.send("buy", ticket.size.pct.buy("100")), "Купить на 100% денег");
+  assert.equal(ticket.about("324", true), "Это около 324 шт. Точное число зависит от цены открытия");
+  assert.equal(ticket.send("sell", ticket.size.pct.sell("100")), "Продать всю позицию");
+  assert.equal(SIM_COPY.uz.sim.ticket.send("sell", SIM_COPY.uz.sim.ticket.size.pct.sell("50")), "Pozitsiyaning 50% ini sotish");
+  assert.doesNotMatch(ru.sim.sent.market("buy", ticket.size.pct.buy("50")), /шт/);
+});
+
+test("the questions, the refusals and the notes read as asked for", () => {
+  const { question, setup, notes } = ru.sim;
+  assert.deepEqual([question.again("UZTL"), question.begin("UZTL"), question.stay], ["Начать заново с UZTL?", "Начать с UZTL", "Остаться"]);
+  assert.equal(question.arrived("HMKB", "TMYS"), "У вас идёт игра по HMKB. Продолжить её или начать с TMYS?");
+  assert.equal(question.arrived(null, "TMYS"), "У вас идёт игра со случайной бумагой. Продолжить её или начать с TMYS?");
+  assert.equal(setup.refused.short({ has: 0, need: 60 }), "Нет дней с торгами, нужно 60");
+  assert.match(setup.refused.short({ has: 12, need: 60 }), /12.*60/);
+  assert.equal(notes.history("12.08.2026"), "История с 12.08.2026");
+  assert.equal(notes.lastYears(1), "Торги прекращены, берём последний год торгов");
 });

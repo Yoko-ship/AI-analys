@@ -18,14 +18,16 @@ export const uz = {
     bracket: "Xaridga stop-loss va teyk-profit", stop: "Stop-loss", take: "Teyk-profit",
     bracketHint: (stop, take) => (stop && take ? "Bajarilgach, olingan miqdorga ikkita buyurtma qo‘yiladi: biri ishlasa, ikkinchisi olinadi." : stop || take ? `Bajarilgach, olingan miqdorga ${stop ? "stop-loss" : "teyk-profit"} qo‘yiladi.` : "Ikkisidan kamida bittasini kiriting."),
     row: { price: "Narx", atOpen: "Narx ≈ (ertaga ochilishda)", now: "Hozirgi narx", slipped: "Narx ≈ (sirpanish bilan)", quantity: "Miqdor", gross: "Summa", fee: "Komissiya", days: "Taxminiy bajarilish muddati",
-      spend: "Yechiladi", left: "Pul qoladi", receive: "Olasiz", fix: "Qayd etasiz", rest: "Pozitsiyada qoladi" },
+      waiting: "Buyurtmalarda band", spend: "Yechiladi", left: "Pul qoladi", receive: "Olasiz", fix: "Qayd etasiz", rest: "Pozitsiyada qoladi" },
     of: (n) => ` / ${n}`,
-    send: (side, n) => `${n} dona ${side === "buy" ? "sotib olish" : "sotish"}`,
+    size: { pct: { buy: (pct) => `pulning ${pct}% iga`, sell: (pct) => (pct === "100" ? "butun pozitsiyani" : `pozitsiyaning ${pct}% ini`) }, sum: (sum) => `${sum} so‘mga`, shares: (n) => `${n} dona` },
+    send: (side, what) => `${what[0].toUpperCase()}${what.slice(1)} ${side === "buy" ? "sotib olish" : "sotish"}`,
+    about: (n, atOpen) => `Bu taxminan ${n} dona. Aniq soni ${atOpen ? "ochilish" : "bajarilish"} narxiga bog‘liq`, aboutHeld: (n) => `Hozir bu ${n} dona`, wrong: "Belgilangan maydonni tuzating",
     kind: { limit: "limit", stop: "stop", rsi: (above, level) => `RSI ${above ? ">" : "<"} ${level}` },
     keys: "Enter — yuborish",
   },
   sent: {
-    market: (side, n) => `Buyurtma qabul qilindi: ${n} dona ${sides[side]} — keyingi kun ochilishida bajariladi`,
+    market: (side, what) => `Buyurtma qabul qilindi: ${what} ${sides[side]} — keyingi kun ochilishida bajariladi`,
     priced: (type, price) => `«${type}» buyurtmasi ${price} so‘mga qo‘yildi — narxni kutadi`,
     met: (type) => `«${type}» buyurtmasi qabul qilindi: narx darajaga yetgan, keyingi kun ochilishida bajariladi`,
     rsi: (side, above, level) => `Buyurtma qabul qilindi: ${compared(above, level)} ${sides[side]}`,
@@ -46,12 +48,21 @@ export const uz = {
     account: "hisob",
   },
   setup: {
-    title: "Qog‘oz va hisob", hidden: "Qog‘oz va sanalarni oxirigacha yashirish", lot: "Tasodifiy qog‘oz", lotNote: "Uni sayt tanlaydi, oxirida bilib olasiz", chosen: "Qog‘ozni o‘zim tanlayman", toLot: "Tasodifiysini qaytarish",
+    title: "Qog‘oz va hisob", lot: "Tasodifiy qog‘oz", lotNote: "Uni sayt tanlaydi, oxirida bilib olasiz",
+    refused: { short: ({ has, need }) => (has ? `Savdo kunlari: ${has}, kerak: ${need}` : `Savdo kunlari yo‘q, kerak: ${need}`), thin: ({ has, need, of }) => `Oxirgi ${of} kundan ${has} tasida savdo bo‘lgan, kerak: ${need}` },
     pause: "Hisobot va dividendlarda pauza", start: "Boshlash", starts: { "3y": "3 yil", "2y": "2 yil", "1y": "1 yil", random: "Tasodifiy" },
     goal: "Maqsad: ishlab topish", restart: "Qaytadan boshlash", restarted: "Yangi simulyatsiya boshlandi", later: "Yangi shartlar «Qaytadan boshlash»dan keyin amal qiladi.",
     summary: (security, capital) => `${security} · ${capital}`, hiddenShort: "yashirilgan",
     keys: "Tugmalar: probel — pauza, → — keyingi kun, B / S — olish / sotish, Enter — buyurtmani yuborish.",
     virtual: "Pul virtual, brokerlarga hech narsa yuborilmaydi.",
+  },
+  question: {
+    again: (pick) => (pick ? `${pick} bilan qaytadan boshlaysizmi?` : "Tasodifiy qog‘oz bilan qaytadan boshlaysizmi?"), begin: (pick) => (pick ? `${pick} bilan boshlash` : "Tasodifiysi bilan boshlash"), stay: "Qolish", goOn: "Davom ettirish",
+    arrived: (played, pick) => `Sizda ${played ? `${played} bo‘yicha` : "tasodifiy qog‘oz bilan"} o‘yin ketmoqda. Uni davom ettirasizmi yoki ${pick} bilan boshlaysizmi?`,
+  },
+  notes: {
+    halted: "Bu qog‘oz bo‘yicha savdolar to‘xtatilgan", lastYears: (n) => `Savdolar to‘xtatilgan, savdolarning oxirgi ${n} yilini olamiz`,
+    history: (date) => `Tarix ${date} dan boshlanadi`, historyMore: "Undan oldin savdo bo‘lmagan, shuning uchun o‘yin tanlangan muddatdan keyinroq boshlandi.",
   },
   goal: { earned: "Ishlab topildi", target: (sum) => `maqsad ${sum}`, change: "Maqsadni o‘zgartirish", label: (earned, pct) => `Ishlab topildi: ${earned}, maqsadning ${pct}. Maqsadni o‘zgartirish` },
   controls: {
@@ -72,7 +83,7 @@ export const uz = {
   },
   history: {
     title: "Bitimlar tarixi", none: "Hozircha bitim yo‘q", head: ["Sana", "Bitim", "Soni", "Narx", "Natija"], buy: "Xarid", sell: "Sotuv", part: "Qisman sotuv", dividend: "Dividendlar",
-    reasons: { market: "bozor", limit: "limit", stop: "stop", take: "teyk-profit", rsi: "RSI bo‘yicha", end: "tarix oxiri" }, stopLoss: "stop-loss", since: (change) => `shundan beri narx ${change}`,
+    reasons: { market: "bozor", limit: "limit", stop: "stop", take: "teyk-profit", rsi: "RSI bo‘yicha", end: "tarix oxiri" }, stopLoss: "stop-loss", took: (n) => `${n} kunda`, since: (change) => `shundan beri narx ${change}`,
   },
   card: {
     report: "NSBU hisoboti chiqdi", dividend: "Dividendlar", paid: "Dividendlar tushdi", decided: "Qaror qabul qilindi", held: (n) => `Sizda ${n} dona bor. Ushlash yoki sotishni hal qiling`, none: "Pozitsiya yo‘q",
@@ -93,6 +104,7 @@ export const uz = {
     short: ["Qog‘oz tarixi kam", "Simulyatsiya uchun savdo kunlari yetmaydi. Boshqa yoki tasodifiy qog‘ozni tanlang."],
     thin: ["Qog‘oz deyarli savdo qilinmaydi", "Buyurtmalar deyarli bajarilmas edi. Boshqa yoki tasodifiy qog‘ozni tanlang."],
     unknown: ["Birja ro‘yxatida bunday qog‘oz yo‘q", "Ro‘yxatdan yoki tasodifiy qog‘ozni tanlang."],
+    nothing: ["Hozir mos tasodifiy qog‘oz yo‘q", "Boshqa boshlanishni yoki ro‘yxatdan qog‘oz tanlang."],
     choose: "Boshqa qog‘oz tanlash", lot: "Tasodifiysini olish", settings: "Sozlamalar yuklanmadi. Aloqani tekshiring.",
   },
   tour: {

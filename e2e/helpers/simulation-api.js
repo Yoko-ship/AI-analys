@@ -21,12 +21,12 @@ export const flatDays = (count, price = 100) => Object.fromEntries(Array.from({ 
 /**
  * backtestApi with a simulation of `length` days. `sim` may be changed as the test goes:
  * { refuse: { start | next: { status, code } | "offline" }, delay, days: { [n]: part of a day } };
- * `asked` lists the days asked for, `most` is how many requests for a day were on their way at once.
+ * `about` is what an open share is said to have unusual about it. `asked` lists the days asked for, `most` is how many requests for a day were on their way at once.
  */
 export async function simulationApi(page, { length = 40, days = {}, sim: given = {}, ...options } = {}) {
-  const sim = { refuse: {}, delay: 0, days, length, ...given }, asked = [], starts = [];
+  const sim = { refuse: {}, delay: 0, about: { halted: false, unverified: false, start: null }, days, length, ...given }, asked = [], starts = [];
   const seen = { now: 0, most: 0 };
-  const api = await backtestApi(page, { settings: SETTINGS, ...options });
+  const api = await backtestApi(page, { settings: SETTINGS, never: true, ...options });
   const refused = async (route, kind) => {
     const no = sim.refuse[kind];
     if (!no) return false;
@@ -39,7 +39,7 @@ export async function simulationApi(page, { length = 40, days = {}, sim: given =
     starts.push(Object.fromEntries(query));
     if (await refused(route, "start")) return;
     const past = Array.from({ length: WARM + 1 }, (_, i) => dayOf(i - WARM, { ...sim, hidden }));
-    await route.fulfill({ headers: { "Cache-Control": "no-store" }, json: { ok: true, token: `${hidden}.0`, hidden, security: hidden ? null : { ...SHARE, ticker: query.get("ticker") || SHARE.ticker }, shown: 60, past, days_left: sim.length } });
+    await route.fulfill({ headers: { "Cache-Control": "no-store" }, json: { ok: true, token: `${hidden}.0`, hidden, security: hidden ? null : { ...SHARE, ticker: query.get("ticker") || SHARE.ticker }, shown: 60, about: hidden ? null : sim.about, past, days_left: sim.length } });
   });
   await page.route("**/api/backtest/simulation/next?**", async (route) => {
     const [hidden, before] = new URL(route.request().url()).searchParams.get("token").split("."), n = Number(before) + 1, over = n === sim.length;

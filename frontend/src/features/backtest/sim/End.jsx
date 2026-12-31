@@ -2,6 +2,7 @@ import React from "react";
 import { standing } from "../../../lib/backtest/simulation.js";
 import { useHistory } from "../data/useMarket.js";
 import { money, result } from "../model/format.js";
+import { withShortName } from "../model/names.js";
 import { tone } from "../report/tone.js";
 import { Icon } from "../ui/Icon.jsx";
 import { useSim } from "./Context.jsx";
@@ -23,7 +24,7 @@ export const End = React.forwardRef(function End(_, ref) {
   return (
     <section className="bt-card sim-end" ref={ref} tabIndex={-1} aria-labelledby="sim-end-title" data-testid="sim-end">
       <h2 id="sim-end-title">{t.title}</h2>
-      <p className="sim-end-share" data-testid="sim-end-share">{t.was} <b>{security.ticker}</b> · {security.name} · {calendar.name(sim.start)} — {calendar.name(sim.bars.length - 1)}</p>
+      <p className="sim-end-share" data-testid="sim-end-share">{t.was} <b>{security.ticker}</b> · {withShortName(security).name} · {calendar.name(sim.start)} — {calendar.name(sim.bars.length - 1)}</p>
       <dl className="bt-tiles">
         {row(t.mine, changePct, money(capital, lang), "sim-end-mine")}
         {row(t.hold, buyHoldPct, "", "sim-end-hold")}

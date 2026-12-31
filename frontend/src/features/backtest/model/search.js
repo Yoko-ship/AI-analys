@@ -1,13 +1,15 @@
-// The search for a security: by the ticker's beginning, the ticker, the name, the industry.
+// The search for a security: by the ticker's beginning, the ticker, the name in any alphabet, the industry.
+import { listingMatcher } from "../../../lib/listingSearch.js";
+
 const APOSTROPHES = /['’‘`ʻʼ]/;
 const folded = (char) => (APOSTROPHES.test(char) ? "" : char.toLowerCase().replace("ё", "е"));
 const fold = (text) => [...String(text || "")].map(folded).join("");
 
-function rank(item, query) {
+function rank(item, query, sounds) {
   const ticker = fold(item.ticker);
   if (ticker.startsWith(query)) return 0;
   if (ticker.includes(query)) return 1;
-  if (fold(item.name).includes(query)) return 2;
+  if (fold(item.name).includes(query) || fold(item.fullName).includes(query) || sounds(item.ticker)) return 2;
   return fold(item.sector_label).includes(query) ? 3 : null;
 }
 
@@ -18,7 +20,9 @@ export function findSecurities(items, text, recentTickers = []) {
     const recent = recentTickers.map((ticker) => items.find((item) => item.ticker === ticker)).filter(Boolean).slice(0, 3);
     return { items: [...recent, ...items.filter((item) => !recent.includes(item))], recent: recent.length };
   }
-  const ranked = items.map((item, index) => ({ item, index, at: rank(item, query) })).filter(({ at }) => at !== null);
+  // «Хамкорбанк» is Hamkorbank, as in the site's other searches.
+  const sounds = listingMatcher(text, items.map(({ ticker, name, fullName }) => ({ ticker, names: [name, fullName].filter(Boolean) })));
+  const ranked = items.map((item, index) => ({ item, index, at: rank(item, query, sounds) })).filter(({ at }) => at !== null);
   return { items: ranked.sort((a, b) => a.at - b.at || a.index - b.index).map(({ item }) => item), recent: 0 };
 }
 

@@ -29,7 +29,9 @@ Money in сум, times ISO, prices restated onto today's share.
   medium:1, low:2.5}}, record_lag_days:3, pay_lag_days:60, settlement_days, dividend_tax_pct:null,
   min_traded_of_60:20, min_history_days:60, jump_pct:40}`
 - `GET /api/backtest/securities` → `{ok, as_of, items:[{ticker, name, sector, sector_label, type,
-  price, change_pct, change_year_pct, level:1|2|3|null, halted:bool, last_trade}]}`
+  price, change_pct, change_year_pct, level:1|2|3|null, halted:bool, last_trade,
+  unplayable:null|{code:"short", has, need}|{code:"thin", has, need, of}}]}`; `unplayable` is why the
+  simulation refuses the share: how many days with trades it has, and how many it needs.
 - `GET /api/backtest/history/{ticker}` → `{ok, ticker, name, sector, type, as_of, stale:bool,
   candles:[[date, open, high, low, close, qty, turnover, trades]], market_days:[date],
   adjustments:[], unverified_days:[date], rejected:int, halted:bool, last_trade,
@@ -40,9 +42,13 @@ Money in сум, times ISO, prices restated onto today's share.
 - Every name comes in the language of `?lang=ru|uz|en` (Russian without it). A history also has
   `sector_label`, and a dividend `decision_estimated`.
 - `GET /api/backtest/simulation?ticker=&hidden=true&start=3y|2y|1y|random` → `{ok, token, hidden,
-  security:{ticker, name, sector, sector_label, type}|null, shown:60, past:[<day>], days_left}`: the last of
+  security:{ticker, name, sector, sector_label, type}|null, shown:60, past:[<day>], days_left,
+  about:{halted, unverified, start:null|{why:"history", from}|{why:"halted"}}|null}`: the last of
   `past` is day 0, those before the last 60 are for the indicators. Without a ticker the share is drawn
-  by lot. 404; 422 `{detail:{code:"short"|"thin"}}`.
+  by lot among those of medium or high liquidity on the day the game starts; the days are prepared in the
+  background (`server/backtest/playing.py`). `about` says what is unusual about an open share and why the start
+  is not where it was asked for; it is null when hidden. 404; 422 `{detail:{code:"short"|"thin"}}`; 503
+  `{detail:{code:"nothing"}}` when no share suits.
 - `GET /api/backtest/simulation/next?token=` → `{ok, token, day:<day>, days_left, over}`; with the last
   day `over:true`, `token:null` and `security, start, end, dates` (of every day given). A day is what
   `simulation.js` takes: `turnover` is the day's own, `typical` what usually changes hands (§4а); `time` is null in the hidden mode. The token is sealed, lives 30 days and can be
@@ -82,8 +88,9 @@ Pure ES modules, no DOM, no React, tested with `node --test`.
 - Branch `cb-screen`: `frontend/src/features/backtest/` except `sim/`, routing `/backtest`, header and
   phone menu, server-side page route and title. `sim/` is built on `cb-engine` once the engine is done:
   `<Simulation address onAddress settings onRetrySettings securities lang signedIn apiFetch />`, outside
-  `BacktestProvider`. `onAddress({ticker, account})` takes changes; `onRetrySettings` is there when the settings failed.
+  `BacktestProvider`. `onAddress({played, account})` takes changes: `played` is the share of the game on the screen, null while it is hidden; `address.asked` (`{ticker, link}`) is a share brought from outside, asked about before a game on another one is replaced; `onRetrySettings` is there when the settings failed.
 - The simulation keeps its game in `localStorage["uz_backtest_sim"]` and its choices in `uz_backtest_sim_prefs`;
+  a share the reader picked is never hidden, only a random one is, so there is no such choice to keep;
   its drawings are its own and go with a new game.
 - Leaving the chart: `/backtest?t=UZTL&iv=D&per=1y&from=chart`. «← График» returns to the address
   kept in `sessionStorage["uz_chart_return"]`.

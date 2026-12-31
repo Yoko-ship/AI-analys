@@ -5,7 +5,31 @@ export function parseNumber(text) {
   return /^-?(\d+\.?\d*|\.\d+)$/.test(clean) ? Number(clean) : NaN;
 }
 
-export const clamp = (value, min = -Infinity, max = Infinity) => Math.min(max, Math.max(min, value));
+const HALF_TYPED = /^-?[.,]?$/;
+const SAID = {
+  ru: { number: "Введите число", range: (whole, min, max) => `${whole ? "Целое число" : "Число"} от ${min} до ${max}`, empty: " или пусто", goesOn: (value) => ` В расчёте остаётся ${value}.`, unset: " В расчёте: не задано." },
+  uz: { number: "Son kiriting", range: (whole, min, max) => `${min} dan ${max} gacha ${whole ? "butun son" : "son"}`, empty: " yoki bo‘sh", goesOn: (value) => ` Hisobda ${value} qoladi.`, unset: " Hisobda: berilmagan." },
+  en: { number: "Enter a number", range: (whole, min, max) => `${whole ? "A whole number" : "A number"} from ${min} to ${max}`, empty: " or empty", goesOn: (value) => ` The calculation keeps ${value}.`, unset: " In the calculation: not set." },
+};
+// No limit anyone would meet: the field takes any number.
+const ANY = 1e12;
+
+/**
+ * Why what is typed cannot be used, with what can, or null. `left`: the field has been left,
+ * so a number half typed («1» of «1 000») is not one any more. `kept`: the last good value is
+ * still what counts, and that is said.
+ */
+export function fieldProblem(text, { min, max, whole = false, optional = false, value, lang, kept = true }, left) {
+  const number = parseNumber(text), lowest = optional ? Math.min(0, min ?? 0) : min;
+  // An empty field takes its number back when it is left.
+  if (number === null || (number >= (lowest ?? -Infinity) && number <= (max ?? Infinity) && (!whole || Number.isInteger(number)))) return null;
+  const clean = String(text ?? "").replace(/\s/g, "");
+  const typing = (HALF_TYPED.test(clean) && !(clean.startsWith("-") && lowest >= 0)) || (number > 0 && number < lowest);
+  if (!left && typing) return null;
+  const say = SAID[lang] || SAID.ru, shown = (one) => numberText(one, lang, { grouped: true });
+  const range = min <= -ANY && max >= ANY ? say.number : say.range(whole, shown(optional ? min || 0 : min), shown(max));
+  return `${range}${optional ? say.empty : ""}.${kept ? (optional && !value) || value == null ? say.unset : say.goesOn(shown(value)) : ""}`;
+}
 
 /** How a number stands in a field nobody is typing in. */
 export function numberText(value, lang, { optional = false, grouped = false } = {}) {

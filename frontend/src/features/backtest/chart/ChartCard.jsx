@@ -20,7 +20,7 @@ function Head() {
   return (
     <header className="bt-chart-head">
       <span className="bt-logo"><CompanyLogo logo={security?.logo} ticker={state.ticker} name="" /></span>
-      <div className="bt-chart-name"><h2>{state.ticker}</h2><p>{history?.name || security?.name}{security?.sector_label && <small> · {security.sector_label}</small>}</p></div>
+      <div className="bt-chart-name"><h2>{state.ticker}</h2><p title={security?.fullName}>{security?.name}{security?.sector_label && <small> · {security.sector_label}</small>}</p></div>
       {history && settings && <Liquidity />}
       {last && <p className="bt-chart-price"><b>{priceText(last.close, lang)} {copy.sum}</b> <span className={change > 0 ? "is-up" : change < 0 ? "is-down" : ""}>{percent(change, lang)} {copy.bar.forPeriod}</span></p>}
     </header>

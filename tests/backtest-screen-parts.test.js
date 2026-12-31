@@ -8,7 +8,7 @@ import { levelsOf, lockedBy, shownNow } from "../frontend/src/features/backtest/
 import { addressOf, isLink, readState } from "../frontend/src/features/backtest/data/address.js";
 import { chartAddress } from "../frontend/src/features/backtest/data/leave.js";
 import { eventsOn } from "../frontend/src/features/backtest/model/events.js";
-import { duration, percent, priceText, result, size } from "../frontend/src/features/backtest/model/format.js";
+import { duration, percent, points, priceText, result, size } from "../frontend/src/features/backtest/model/format.js";
 import { firstSecurity, outcomeOf, tradedLately } from "../frontend/src/features/backtest/model/run.js";
 import { accountOf, change } from "../frontend/src/features/backtest/model/state.js";
 import { COPY } from "../frontend/src/features/backtest/model/strategy.js";
@@ -17,6 +17,7 @@ import { bestCell, cellTint } from "../frontend/src/features/backtest/report/gri
 import { tone } from "../frontend/src/features/backtest/report/tone.js";
 import { tradeRows } from "../frontend/src/features/backtest/report/tradeRows.js";
 import { placeTip } from "../frontend/src/features/backtest/tour/place.js";
+import { placeLabels } from "../frontend/src/charts/markerLabels.js";
 import { SETTINGS, historyOf, walk, weekdays } from "./backtest-history.js";
 
 const plain = (text) => text.replace(/\s/g, " ");
@@ -205,4 +206,52 @@ test("no price below zero is written beside a chart of prices", () => {
   const { formatter } = spec.series[0].options.priceFormat;
   assert.equal(formatter(-4000), "");
   assert.equal(formatter(0), "0");
+});
+
+test("a difference of two per cents is in points", () => {
+  assert.deepEqual(["ru", "uz", "en"].map((lang) => plain(points(-42.94, lang))), ["-42,9 п.п.", "-42,9 f.p.", "-42.9 pp"]);
+  assert.equal(plain(points(3, "ru")), "+3 п.п.");
+  assert.equal(points(null, "ru"), "—");
+});
+
+test("results of sales side by side stand at different heights, and none is left out", () => {
+  const apart = (labels) => labels.every((a, i) => labels.slice(i + 1).every((b) => Math.abs(a.x - b.x) >= (a.width + b.width) / 2 || Math.abs(a.y - b.y) >= 14));
+  const at = (x, y = 100, rest = {}) => ({ x, y, width: 44, up: true, ...rest });
+  const near = placeLabels([at(50), at(60), at(75), at(200)], { height: 300 });
+  assert.ok(apart(near));
+  assert.deepEqual([near[0].y, near[3].y], [100, 100], "one with room of its own does not move");
+  assert.ok(near[1].y < near[0].y);
+  assert.deepEqual(placeLabels([at(50), at(120), at(190)], { height: 300 }).map(({ y }) => y), [100, 100, 100], "zoomed in they come back");
+  // No room above: below, and still apart and inside.
+  const crowd = placeLabels(Array.from({ length: 12 }, (_, i) => at(100 + i * 4, 20)), { height: 300 });
+  assert.equal(crowd.length, 12);
+  assert.ok(apart(crowd) && crowd.every(({ y }) => y >= 7 && y <= 293));
+  const under = placeLabels([at(50, 200, { up: false }), at(60, 200, { up: false })], { height: 300 });
+  assert.ok(under[1].y > under[0].y);
+  // An arrow of the next candle is not written over, unless there is nowhere else.
+  const [beside] = placeLabels([at(50)], { height: 300, arrows: [{ x: 60, y: 100, width: 14, height: 14 }] });
+  assert.ok(beside.y <= 86);
+  const [full] = placeLabels([at(50)], { height: 300, arrows: [{ x: 60, y: 150, width: 14, height: 300 }] });
+  assert.equal(full.y, 100);
+});
+
+test("the simulation's address says what is played, and nothing of a share kept secret", () => {
+  const link = readState("?mode=sim&t=TMYS");
+  assert.deepEqual([link.asked, addressOf(link)], [{ ticker: "TMYS", link: true }, "?mode=sim&t=TMYS&s=sma"], "until it is answered a reload asks again");
+  const open = change(link, { type: "played", ticker: "HMKB" });
+  assert.deepEqual([open.asked, open.ticker, addressOf(open)], [null, "HMKB", "?mode=sim&t=HMKB&s=sma"]);
+  const secret = change(link, { type: "played", ticker: null });
+  assert.equal(addressOf(secret), "?mode=sim&s=sma");
+  assert.equal(addressOf(change(secret, { type: "mode", mode: "backtest" })), "?t=TMYS&s=sma", "the backtest keeps its own");
+  assert.equal(readState("?t=TMYS").asked, null);
+});
+
+test("a share chosen in the backtest is brought to the simulation, one nobody chose is not", () => {
+  const sim = { type: "mode", mode: "sim" };
+  assert.deepEqual(change(readState("?t=UZTL"), sim).asked, { ticker: "UZTL", link: false });
+  assert.equal(change(change(readState(""), { type: "firstTicker", ticker: "HMKB" }), sim).asked, null);
+  let state = change(change(readState("?t=UZTL"), sim), { type: "played", ticker: null });
+  state = change(state, { type: "mode", mode: "backtest" });
+  assert.equal(change(state, sim).asked, null, "there and back is not another question");
+  assert.equal(change(change(state, { type: "ticker", ticker: "KVTS" }), sim).asked.ticker, "KVTS");
 });

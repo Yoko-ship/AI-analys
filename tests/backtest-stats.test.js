@@ -82,6 +82,16 @@ test("trust: the reasons read as in the specification, in three languages", () =
   for (const reason of judged({ level: 2, filledPct: 80, longestSellDays: 6 }, { trades: 1 }).reasons) assert.ok(reason.text.uz && reason.text.en);
 });
 
+test("trust: a share hard to trade then and easier now says both", () => {
+  const said = (then, now) => trust({ trades: Array(12).fill(trade(1, 1)), openPosition: null, liquidity: { enabled: true, level: then, wanted: 1, filledPct: 100, longestSellDays: 0, unsold: 0 } }, { set, history, levelNow: now });
+  assert.equal(said(1, 3).reasons[0].text.ru, "на даты сделок бумагу торговали редко, сейчас ликвидность высокая");
+  assert.equal(said(1, 2).reasons[0].text.ru, "на даты сделок бумагу торговали редко, сейчас ликвидность средняя");
+  assert.equal(said(2, 3).reasons[0].text.ru, "на даты сделок ликвидность была средняя, сейчас высокая");
+  for (const now of [1, null, undefined]) assert.equal(said(1, now).reasons[0].text.ru, "бумагу редко торгуют");
+  assert.deepEqual([said(1, 3).level, said(1, 3).reasons[0].code], [1, "low_liquidity"], "how far to trust it is as before");
+  assert.ok(said(1, 3).reasons[0].text.uz.includes("yuqori") && said(1, 3).reasons[0].text.en.includes("high"));
+});
+
 test("trust: a real run hands over everything the table needs", () => {
   const thin = historyOf(walk(300).map((row) => [...row, 50, 50000, 2]));
   const whole = barsFor(thin, null, "D", "max");

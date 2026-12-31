@@ -9,31 +9,27 @@ from __future__ import annotations
 
 import base64
 from bisect import bisect_left, bisect_right
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
 import secrets
 import time
-from typing import Any, Literal, NamedTuple
+from typing import Any, NamedTuple
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from db import APP_DATA_DIR
-import formulas
 from server.auth.app_guest import _load_key
-from server.backtest import liquidity, prepared
-from server.backtest.settings import settings
+from server.backtest import liquidity, playing, prepared
+from server.backtest.playing import RANDOM_LEFT, SHOWN, Start
 
 KEY_PATH = Path(APP_DATA_DIR) / 'backtest_simulation.key'
 TOKEN_DAYS = 30
-SHOWN = 60          # days on the chart before the first move
-WARM_UP = 250       # and before them, for the averages and RSI
-RANDOM_LEFT = 250   # the fewest days a random start leaves
+WARM_UP = 250       # days before those shown, for the averages and RSI
 SEALED = 192
-Start = Literal['3y', '2y', '1y', 'random']
 
 
 class Refused(Exception):
@@ -127,41 +123,48 @@ def _day(days: Days, at: int, start: int, hidden: bool, measured: bool = True) -
 
 # ---- starting
 
-def _refusal(share: prepared.Share) -> str | None:
-    rules = settings()
-    if share.sessions < rules['min_history_days'] or share.sessions <= SHOWN:
-        return 'short'
-    return 'thin' if share.traded_lately < rules['min_traded_of_60'] else None
-
-
-def _any_share(market: prepared.Market) -> prepared.Share:
-    """Drawn by lot among those that trade and have enough days without an unexplained jump."""
-    fit = [s for s in market.shares.values() if not _refusal(s) and not s.halted and s.verified > SHOWN + RANDOM_LEFT]
+def _drawn(market: prepared.Market, start: Start) -> tuple[prepared.Share, int]:
+    """A share by lot and the day it begins on, among those prepared for it."""
+    fit = [s for s in market.shares.values() if s.starts.get(start) and not playing.refusal(s.sessions, s.traded_lately)]
     if not fit:
         raise Refused('nothing', 503)
-    return secrets.choice(fit)
+    share = secrets.choice(fit)
+    return share, secrets.choice(share.starts[start])
 
 
-def _start_index(dates: list[str], start: Start, first: int) -> int:
-    """Where the first move is; `first`: from which day on it may be."""
+def _start_index(dates: list[str], start: Start) -> int:
+    """Where the first move is on a share the reader has named."""
+    first = SHOWN - 1
     if start == 'random':
         return first + secrets.randbelow(max(1, len(dates) - first - RANDOM_LEFT))
-    since = formulas.months_before(date.fromisoformat(dates[-1]), 12 * int(start[0])).isoformat()
-    return max(first, min(bisect_left(dates, since), len(dates) - 2))
+    return playing.start_index(dates, start, first)
+
+
+def _about(share: prepared.Share, dates: list[str], at: int, start: Start) -> dict[str, Any]:
+    """What is unusual about the share, and why the start is not where it was asked for.
+    When trading stopped is still to come, so it is not said."""
+    why = None
+    if start != 'random':
+        if at > playing.asked_index(dates, start):
+            why = {'why': 'history', 'from': dates[0]}
+        elif share.halted:
+            why = {'why': 'halted'}
+    return {'halted': share.halted, 'unverified': share.verified < share.sessions, 'start': why}
 
 
 async def begin(market: prepared.Market, *, ticker: str | None, hidden: bool, start: Start, lang: str) -> dict[str, Any]:
-    share = market.shares.get(ticker) if ticker else _any_share(market)
+    share, drawn = (market.shares.get(ticker), None) if ticker else _drawn(market, start)
     if share is None:
         raise Refused('unknown', 404)
-    if code := _refusal(share):
-        raise Refused(code, 422)
+    if why := playing.refusal(share.sessions, share.traded_lately):
+        raise Refused(why['code'], 422)
     days = await _days(market, share)
-    at = _start_index(days.dates, start, SHOWN - 1 + (0 if ticker else share.sessions - share.verified))
+    at = _start_index(days.dates, start) if drawn is None else drawn
     first = max(0, at - SHOWN - WARM_UP + 1)
     token = seal({'t': share.ticker, 'h': int(hidden), 's': days.dates[at], 'c': days.dates[at], 'e': days.dates[-1],
                   'b': share.basis[:8], 'x': int(_now()) + TOKEN_DAYS * 86400})
     return {'ok': True, 'token': token, 'hidden': hidden, 'security': None if hidden else prepared.named(share, lang), 'shown': SHOWN,
+            'about': None if hidden else _about(share, days.dates, at, start),
             'past': [_day(days, i, at, hidden, measured=i == at) for i in range(first, at + 1)], 'days_left': len(days.dates) - 1 - at}
 
 

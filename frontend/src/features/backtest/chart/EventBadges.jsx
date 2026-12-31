@@ -3,7 +3,7 @@ import { useBacktest } from "../Context.jsx";
 import { useEscape } from "../ui/escape.js";
 import { dayText, plain } from "../model/format.js";
 import { cardOf, reportPeriod, sum } from "./cards.js";
-import { mergeEvents } from "../model/events.js";
+import { mergeEvents, overLogo } from "../model/events.js";
 
 const CARD = 268, EDGE = 6;
 const LETTER = { report: "reportLetter", dividend: "dividendLetter", split: "splitLetter" };
@@ -30,8 +30,8 @@ function SeveralCard({ events, ...say }) {
   );
 }
 
-/** The badges along the bottom of the price pane; close ones are one with a number. */
-export function EventBadges({ events, layout }) {
+/** The badges along the bottom of the price pane; close ones are one with a number. `logo`: the library's logo is in this pane, and they stand over it. */
+export function EventBadges({ events, layout, logo = false }) {
   const { copy, lang, account } = useBacktest();
   const [open, setOpen] = React.useState(null);      // { key, held }: `held` by a press, not only pointed at
   const root = React.useRef(null);
@@ -50,9 +50,9 @@ export function EventBadges({ events, layout }) {
       {mergeEvents(placed).map(({ x, events: together }) => {
         const [first] = together, key = first.key, isOpen = open?.key === key;
         const label = together.length > 1 ? `${copy.events.several}: ${together.length}` : `${cardOf(first, say).title}, ${dayText(first.date)}`;
-        const left = Math.max(EDGE, Math.min(layout.width - CARD - EDGE, x - CARD / 2));
+        const raised = logo && overLogo(x) ? " is-raised" : "", left = Math.max(EDGE, Math.min(layout.width - CARD - EDGE, x - CARD / 2));
         return (
-          <div className="bt-event" key={key} onPointerEnter={(event) => { if (event.pointerType === "mouse" && !open?.held) setOpen({ key, held: false }); }}
+          <div className={`bt-event${raised}`} key={key} onPointerEnter={(event) => { if (event.pointerType === "mouse" && !open?.held) setOpen({ key, held: false }); }}
             onPointerLeave={(event) => { if (event.pointerType === "mouse" && !open?.held) close(); }}>
             <button type="button" className={`bt-event-badge ${together.length > 1 ? "is-many" : `is-${first.type}`}`} style={{ left: `${x}px` }} aria-label={label} aria-expanded={isOpen}
               data-events={together.length} onClick={() => setOpen(isOpen && open.held ? null : { key, held: true })}>{together.length > 1 ? together.length : copy.events[LETTER[first.type]]}</button>

@@ -46,6 +46,7 @@
 .bt-button.sim-side.is-sell, .bt-button.sim-side.is-sell:hover { background: #c4383f; }
 .bt-button.sim-side:hover:not(:disabled) { filter: brightness(1.08); }
 .sim-why { min-height: 18px; color: var(--bt-warn); font-size: 12.5px; line-height: 18px; text-align: center; }
+.sim-why.is-note { color: var(--muted); }
 .bt-sheet-foot .sim-send { padding: 10px 16px 8px; border-top: 1px solid var(--border); }
 .sim-position { display: grid; gap: 10px; }
 .sim-position h3 { font-size: 13.5px; font-weight: 600; }
@@ -54,7 +55,11 @@
 .sim-lot p { flex: 1 1 150px; }
 .sim-lot small { display: block; color: var(--muted); font-size: 12px; }
 .sim-lot > .bt-icon { color: var(--accent); }
-.sim-setup > .bt-link { justify-self: start; }
+.sim-question { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--accent-light); outline: none; }
+.sim-question p { flex: 1 0 100%; font-size: 13.5px; font-weight: 600; line-height: 1.45; }
+.sim-question .bt-button { flex: 1 1 auto; justify-content: center; min-height: 40px; }
+.sim-chart-card > .sim-question { margin-top: 0; }
+.sim-chart-card > .sim-question .bt-button { flex: 0 1 auto; }
 .sim-setup .bt-inline-note { padding: 8px 12px !important; }
 .sim-keys { padding-top: 10px !important; border-top: 1px solid var(--border); }
 .bt-layer[data-sheet=setup] .bt-sheet-body { padding: 0 2px 12px; }

@@ -14,7 +14,7 @@ from server.auth import app_guest
 from server.backtest import prepared, simulation
 from server.company import chart_events
 
-ISIN = {'AAAA': 'UZ7000000001', 'FEWD': 'UZ7000000002', 'THIN': 'UZ7000000003'}
+ISIN = {'AAAA': 'UZ7000000001', 'FEWD': 'UZ7000000002', 'THIN': 'UZ7000000003', 'SLOW': 'UZ7000000004', 'GONE': 'UZ7000000005', 'NEVR': 'UZ7000000006'}
 URL = '/api/backtest/simulation'
 
 
@@ -34,9 +34,9 @@ REPORT = {'type': 'report', 'date': SATURDAY, 'period': '2026Q2', 'period_end': 
           'income': {'kind': 'revenue', 'value': 5.0}, 'net_income': 2.0}
 
 
-def rows(ticker, days):
+def rows(ticker, days, turnover=2e8):
     return [{'isin': ISIN[ticker], 'trade_date': d, 'open': 100 + i % 7, 'high': 110 + i % 7, 'low': 90, 'close': 101 + i % 5,
-             'quantity': 1000 + i, 'turnover': 1e5 + i, 'trade_count': 9} for i, d in enumerate(days)]
+             'quantity': 1000 + i, 'turnover': turnover + i, 'trade_count': 25} for i, d in enumerate(days)]
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +51,8 @@ def market(monkeypatch, tmp_path):
     async def badges(tickers):
         return {t: [REPORT] if t == 'AAAA' else [] for t in tickers}
     monkeypatch.setattr(chart_events, 'read_many', badges)
-    market_store.bulk_upsert_quote_history(rows('AAAA', DAYS) + rows('FEWD', DAYS[-59:]) + rows('THIN', DAYS[::6]))
+    market_store.bulk_upsert_quote_history(rows('AAAA', DAYS) + rows('FEWD', DAYS[-59:]) + rows('THIN', DAYS[::6])
+                                           + rows('SLOW', DAYS, 1e5) + rows('GONE', DAYS[:200]))
     conn = get_catalog_conn()
     with conn:
         conn.execute("""INSERT INTO catalog_dividends (ticker, filing_id, decision_date, pub_date, ordinary_amount, ordinary_end)
@@ -225,3 +226,86 @@ def test_guests_play_at_their_own_pace(monkeypatch):
         token = answer.json()['token']
     monkeypatch.setattr(app_guest, 'STEPS_PER_PASS', 5)
     assert [client.get(URL + '/next', params={'token': token}, headers=headers).status_code for _ in range(2)] == [200, 429]
+
+
+# ---- a drawn share can be bought and sold
+
+def test_a_drawn_share_is_never_hard_to_sell_on_the_day_it_starts(client):
+    """SLOW has as many days as AAAA and trades every one of them, for next to nothing."""
+    for start in ('3y', '1y', 'random') * 7:
+        begun = begin(client, start=start)
+        assert begun['past'][-1]['level'] >= 2
+        assert begun['past'][-1]['turnover'] > 1e8, 'SLOW was drawn'
+
+
+def test_a_random_day_is_one_of_those_the_share_was_easy_to_sell_on(client):
+    """Easy only at first: the draw keeps to those days."""
+    market_store.bulk_upsert_quote_history(rows('AAAA', DAYS[100:], 1e5))
+    prepared.clear()
+    for _ in range(12):
+        begun = begin(client, start='random')
+        assert begun['past'][-1]['level'] >= 2 and begun['days_left'] >= len(DAYS) - 1 - 135
+
+
+def test_with_nothing_to_draw_it_says_so_and_takes_no_other_share(client):
+    market_store.bulk_upsert_quote_history(rows('AAAA', DAYS, 1e5))
+    prepared.clear()
+    response = client.get(URL, params={'start': '3y'})
+    assert response.status_code == 503 and response.json()['detail'] == {'code': 'nothing'}
+
+
+def test_drawing_calculates_nothing_in_the_request(client, monkeypatch):
+    begin(client)
+    asked, real = [], simulation.liquidity.level_at
+    monkeypatch.setattr(simulation.liquidity, 'level_at', lambda *given: asked.append(1) or real(*given))
+    begin(client, start='random')
+    assert len(asked) == 1, 'only the level of the day shown'
+
+
+# ---- why a share cannot be played, and what is unusual about one that can
+
+def test_the_list_says_why_a_share_cannot_be_played(client):
+    items = {i['ticker']: i['unplayable'] for i in client.get('/api/backtest/securities').json()['items']}
+    assert items['AAAA'] is None and items['SLOW'] is None and items['GONE'] is None
+    assert items['NEVR'] == {'code': 'short', 'has': 0, 'need': 60}
+    assert items['FEWD'] == {'code': 'short', 'has': 59, 'need': 60}
+    assert items['THIN'] == {'code': 'thin', 'has': 10, 'need': 20, 'of': 60}
+    for ticker, why in items.items():
+        response = client.get(URL, params={'ticker': ticker})
+        assert (response.status_code == 200) is (why is None)
+        assert why is None or response.json()['detail']['code'] == why['code']
+
+
+def test_sixty_days_are_all_shown_and_leave_none_to_play(client):
+    market_store.bulk_upsert_quote_history(rows('FEWD', DAYS[-60:]))
+    prepared.clear()
+    items = {i['ticker']: i['unplayable'] for i in client.get('/api/backtest/securities').json()['items']}
+    assert items['FEWD'] == {'code': 'short', 'has': 60, 'need': 61}
+
+
+def test_an_open_start_says_what_is_unusual_about_the_share(client):
+    plain = begin(client, ticker='AAAA', hidden=False, start='1y')['about']
+    assert plain == {'halted': False, 'unverified': False, 'start': None}
+    young = begin(client, ticker='AAAA', hidden=False, start='3y')['about']
+    assert young['start'] == {'why': 'history', 'from': DAYS[0]}
+    gone = begin(client, ticker='GONE', hidden=False, start='1y')
+    assert gone['about'] == {'halted': True, 'unverified': False, 'start': {'why': 'history', 'from': DAYS[0]}}
+    assert DAYS[199] not in json.dumps(gone), 'when trading stopped is still to come'
+    assert begin(client, ticker='GONE', hidden=False, start='random')['about']['start'] is None
+
+
+def test_the_last_year_of_a_share_that_left_is_not_the_last_year(client):
+    market_store.bulk_upsert_quote_history(rows('GONE', DAYS[:330]))
+    prepared.clear()
+    assert begin(client, ticker='GONE', hidden=False, start='1y')['about']['start'] == {'why': 'halted'}
+
+
+def test_an_unexplained_jump_is_told_at_the_start(client):
+    market_store.bulk_upsert_quote_history([{**rows('AAAA', DAYS)[40], 'open': 300, 'high': 300, 'low': 300, 'close': 300}])
+    prepared.clear()
+    assert begin(client, ticker='AAAA', hidden=False, start='1y')['about']['unverified'] is True
+
+
+def test_a_hidden_start_tells_nothing_unusual(client):
+    assert begin(client, ticker='GONE', hidden=True, start='1y')['about'] is None
+    assert begin(client)['about'] is None

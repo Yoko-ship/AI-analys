@@ -11,7 +11,9 @@ export function readState(search) {
 
 export function addressOf(state) {
   const { participationPct } = state.account;
-  const search = writeAddress({ ...state, indicators: state.shown, from: state.cameFrom });
+  // In the simulation the address says what is played, and nothing of a share kept secret.
+  const ticker = state.mode !== "sim" ? state.ticker : state.asked ? state.asked.ticker : state.played ?? null;
+  const search = writeAddress({ ...state, ticker, indicators: state.shown, from: state.cameFrom });
   return participationPct === DEFAULT_ACCOUNT.participationPct ? `${search}${search ? "&" : "?"}part=${participationPct}` : search;
 }
 

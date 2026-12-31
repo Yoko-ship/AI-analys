@@ -18,14 +18,16 @@ export const en = {
     bracket: "Stop-loss and take-profit with the purchase", stop: "Stop-loss", take: "Take-profit",
     bracketHint: (stop, take) => (stop && take ? "Once filled, two orders are placed for what was bought: when one works, the other is withdrawn." : stop || take ? `Once filled, a ${stop ? "stop-loss" : "take-profit"} is placed for what was bought.` : "Enter at least one of the two."),
     row: { price: "Price", atOpen: "Price ≈ (at tomorrow’s open)", now: "Price now", slipped: "Price ≈ (with slippage)", quantity: "Quantity", gross: "Sum", fee: "Fee", days: "Fills in about",
-      spend: "You pay", left: "Money left", receive: "You receive", fix: "You lock in", rest: "Left in the position" },
+      waiting: "Already in orders", spend: "You pay", left: "Money left", receive: "You receive", fix: "You lock in", rest: "Left in the position" },
     of: (n) => ` of ${n}`,
-    send: (side, n) => `${side === "buy" ? "Buy" : "Sell"} ${n} sh`,
+    size: { pct: { buy: (pct) => `with ${pct}% of the money`, sell: (pct) => (pct === "100" ? "the whole position" : `${pct}% of the position`) }, sum: (sum) => `for ${sum} UZS`, shares: (n) => `${n} sh` },
+    send: (side, what) => `${side === "buy" ? "Buy" : "Sell"} ${what}`,
+    about: (n, atOpen) => `That is about ${n} sh. The exact number depends on the ${atOpen ? "opening price" : "price it fills at"}`, aboutHeld: (n) => `That is ${n} sh now`, wrong: "Correct the marked field",
     kind: { limit: "limit", stop: "stop", rsi: (above, level) => `RSI ${above ? ">" : "<"} ${level}` },
     keys: "Enter sends it",
   },
   sent: {
-    market: (side, n) => `Order accepted: ${sides[side]} ${n} sh — fills at the next day’s open`,
+    market: (side, what) => `Order accepted: ${sides[side]} ${what} — fills at the next day’s open`,
     priced: (type, price) => `${type} order placed at ${price} UZS — waiting for the price`,
     met: (type) => `${type} order accepted: the level is already reached, it fills at the next day’s open`,
     rsi: (side, above, level) => `Order accepted: ${sides[side]} when RSI is ${compared(above)} ${level}`,
@@ -46,12 +48,21 @@ export const en = {
     account: "account",
   },
   setup: {
-    title: "Security and account", hidden: "Hide the security and dates until the end", lot: "A random security", lotNote: "The site picks it, you learn it at the end", chosen: "Choose the security myself", toLot: "Back to a random one",
+    title: "Security and account", lot: "A random security", lotNote: "The site picks it, you learn it at the end",
+    refused: { short: ({ has, need }) => (has ? `Days with trades: ${has}, ${need} needed` : `No days with trades, ${need} needed`), thin: ({ has, need, of }) => `Traded on ${has} of the last ${of} days, ${need} needed` },
     pause: "Pause on reports and dividends", start: "Start from", starts: { "3y": "3 years", "2y": "2 years", "1y": "1 year", random: "Random" },
     goal: "Goal: to earn", restart: "Start over", restarted: "A new simulation has started", later: "The new settings apply after “Start over”.",
     summary: (security, capital) => `${security} · ${capital}`, hiddenShort: "hidden",
     keys: "Keys: space pauses, → is the next day, B / S buy / sell, Enter sends the order.",
     virtual: "The money is virtual, nothing is sent to brokers.",
+  },
+  question: {
+    again: (pick) => (pick ? `Start over with ${pick}?` : "Start over with a random security?"), begin: (pick) => (pick ? `Start with ${pick}` : "Start with a random one"), stay: "Stay", goOn: "Continue",
+    arrived: (played, pick) => `You have a game going on ${played ? `with ${played}` : "with a random security"}. Continue it or start with ${pick}?`,
+  },
+  notes: {
+    halted: "Trading in this security has stopped", lastYears: (n) => `Trading has stopped, so this is its last ${n > 1 ? `${n} years` : "year"} of trading`,
+    history: (date) => `The history begins on ${date}`, historyMore: "There were no trades before it, so the game starts later than you asked.",
   },
   goal: { earned: "Earned", target: (sum) => `goal ${sum}`, change: "Change the goal", label: (earned, pct) => `Earned ${earned}, ${pct} of the goal. Change the goal` },
   controls: {
@@ -72,7 +83,7 @@ export const en = {
   },
   history: {
     title: "Trade history", none: "No trades yet", head: ["Date", "Trade", "Quantity", "Price", "Result"], buy: "Purchase", sell: "Sale", part: "Partial sale", dividend: "Dividends",
-    reasons: { market: "market", limit: "limit", stop: "stop", take: "take-profit", rsi: "by RSI", end: "end of history" }, stopLoss: "stop-loss", since: (change) => `price since then ${change}`,
+    reasons: { market: "market", limit: "limit", stop: "stop", take: "take-profit", rsi: "by RSI", end: "end of history" }, stopLoss: "stop-loss", took: (n) => `over ${n} d`, since: (change) => `price since then ${change}`,
   },
   card: {
     report: "An NSBU report is out", dividend: "Dividends", paid: "Dividends credited", decided: "Decided", held: (n) => `You have ${n} sh. Decide whether to hold or sell`, none: "No position",
@@ -93,6 +104,7 @@ export const en = {
     short: ["This security has little history", "There are not enough trading days for a simulation. Choose another security or a random one."],
     thin: ["This security is hardly traded", "Orders would hardly ever fill. Choose another security or a random one."],
     unknown: ["There is no such security on the exchange’s list", "Choose one from the list or a random one."],
+    nothing: ["No random security suits right now", "Choose another start or a security from the list."],
     choose: "Choose another security", lot: "Take a random one", settings: "The settings did not load. Check the connection.",
   },
   tour: {

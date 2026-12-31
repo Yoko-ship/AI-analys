@@ -310,7 +310,7 @@ test("the simulation has its own mode in the address", async ({ page }) => {
   await backtestApi(page);
   await openBacktest(page, "?t=URTS");
   await page.getByRole("button", { name: "Симуляция" }).click();
-  await expect(page).toHaveURL(/mode=sim&t=URTS/);
+  await expect(page).toHaveURL(/mode=sim/);
   await expect(page.getByTestId("bt-sim")).toBeAttached();
   await page.locator('.bt-page [data-value="backtest"]').click();
   await expect(page.getByTestId("bt-verdict")).toBeVisible();
@@ -380,4 +380,46 @@ test("the line under the title is about the mode that is open", async ({ page })
   await expect(lead).toContainText("Проверьте стратегию");
   await page.locator(".bt-head").getByText("Симуляция", { exact: true }).click();
   await expect(lead).toHaveText("Торгуйте на прошлых днях бумаги: будущее закрыто, день открывается за днём.");
+});
+
+test("what cannot be used is marked with what can, and the last good number goes on counting", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page);
+  await openSection(page, "risk");
+  const stop = page.getByTestId("bt-stop"), said = page.getByTestId("bt-wrong");
+  await stop.fill("8");
+  await expect(page).toHaveURL(/sl=8/);
+  for (const wrong of ["-5", "500", "abc"]) {
+    await stop.fill(wrong);
+    await stop.blur();
+    await expect(stop).toHaveValue(wrong);
+    await expect(stop).toHaveAttribute("aria-invalid", "true");
+    await expect(said).toHaveText("Число от 0 до 99 или пусто. В расчёте остаётся 8.");
+    await expect(page).toHaveURL(/sl=8/);
+  }
+  await stop.fill("7,5");
+  await expect(said).toHaveCount(0);
+  await expect(page).toHaveURL(/sl=7\.5/);
+  await stop.fill("");
+  await expect(said).toHaveCount(0);
+  await openSection(page, "account");
+  const capital = page.getByTestId("bt-capital");
+  await capital.fill("");
+  await capital.pressSequentially("25");
+  await expect(said, "half typed is not wrong yet").toHaveCount(0);
+  await capital.fill("0");
+  await expect(said).toContainText("Целое число от 1\u00a0000");
+  await capital.fill("25000000");
+  await expect(said).toHaveCount(0);
+});
+
+test("a security is found by its Russian name, and its official one is written short", async ({ page }) => {
+  await backtestApi(page, { never: true });
+  await openBacktest(page);
+  await openSection(page, "security");
+  await page.getByTestId("bt-search").fill("хамкор");
+  await expect(page.locator(".bt-option").first()).toHaveAttribute("data-ticker", "HMKB");
+  await page.getByTestId("bt-search").fill("nevr");
+  await expect(page.locator(".bt-option small").first()).toContainText("Toshkent GAZ Ballon");
+  await expect(page.locator(".bt-option").first(), "the backtest itself says what is missing").not.toHaveAttribute("aria-disabled");
 });

@@ -1,7 +1,8 @@
 import React from "react";
-import { isUntouched, preview, standing } from "../../../lib/backtest/simulation.js";
+import { preview, standing } from "../../../lib/backtest/simulation.js";
 import { CompanyLogo } from "../../../shared/CompanyLogo.jsx";
 import { amount, money, percent, plain } from "../model/format.js";
+import { withShortName } from "../model/names.js";
 import { accountOf } from "../model/state.js";
 import { useTour } from "../tour/Tour.jsx";
 import { Fold } from "../ui/Choice.jsx";
@@ -19,12 +20,15 @@ import { saidOf } from "./effects.js";
 import { End } from "./End.jsx";
 import { Goal } from "./Goal.jsx";
 import { Plaques } from "./Plaques.jsx";
+import { playedOf } from "./played.js";
+import { Notes } from "./Notes.jsx";
 import { Position } from "./Position.jsx";
+import { Question } from "./Question.jsx";
 import { Setup } from "./Setup.jsx";
 import { SimChart } from "./SimChart.jsx";
 import { History, Orders } from "./Tables.jsx";
 import { NEW_TICKET, changeTicket, isPriced, orderOf, sentTicket } from "./ticket.js";
-import { Send, Ticket } from "./Ticket.jsx";
+import { Send, Ticket, sizeText } from "./Ticket.jsx";
 import { Trouble } from "./Trouble.jsx";
 import { useFlights } from "./useFlights.js";
 import { useGame } from "./useGame.js";
@@ -43,7 +47,7 @@ function Head({ goalSlot, drawing, setDrawing }) {
   return (
     <header className="bt-chart-head sim-head">
       {security ? <><span className="bt-logo"><CompanyLogo logo={listed?.logo} ticker={security.ticker} name="" /></span>
-        <div className="bt-chart-name"><h2>{security.ticker}</h2><p>{listed?.name || security.name}</p></div></>
+        <div className="bt-chart-name"><h2>{security.ticker}</h2><p title={listed?.fullName}>{listed?.name || withShortName(security).name}</p></div></>
         : <><span className="bt-logo sim-secret"><Icon name="dices" /></span><div className="bt-chart-name"><h2>{words.hiddenName}</h2><p>{words.hiddenNote}</p></div></>}
       <p className="sim-today" data-testid="sim-today"><b>{calendar.name(sim.bars.length - 1)}</b><span>{plain(today, lang, today < 1 ? 4 : 2)} {copy.sum}</span></p>
       <span className="bt-tools-end">
@@ -57,8 +61,8 @@ function Head({ goalSlot, drawing, setDrawing }) {
 
 /** Beside the chart on a computer: the ticket, the position, and the share with its account folded away. */
 function Panel({ positionRef, opened, setOpened }) {
-  const { game, words, lang, account, prefs, address } = useSim(), t = words.setup;
-  const share = game?.security?.ticker || (prefs.hidden ? prefs.pick || t.hiddenShort : address.ticker) || "", open = opened || !game;
+  const { game, words, lang, account, prefs } = useSim(), t = words.setup;
+  const share = (game ? game.security?.ticker : prefs.pick) || t.hiddenShort, open = opened || !game;
   return (
     <aside className="bt-panel sim-panel" aria-label={words.ticket.title}>
       <div className="bt-panel-scroll">
@@ -92,26 +96,29 @@ const PhoneBar = React.forwardRef(function PhoneBar({ openTicket }, ref) {
  */
 export function Simulation({ address, onAddress, settings, onRetrySettings = null, securities, lang }) {
   const copy = SIM_COPY[lang], words = copy.sim, toast = useToast(), { phone, open, show, hide } = useLayers(), { touring } = useTour();
-  const { state, session, restart: begin, later } = useGame({ address, onAddress, settings, lang });
-  const restart = async () => { if (await begin()) toast(words.setup.restarted, { action: copy.undo, onAction: session.back }); };
+  const { state, session, restart: again, start, choose, asking, stay, later } = useGame({ address, onAddress, settings, lang });
+  const told = async (begun) => { if (await begun) toast(words.setup.restarted, { action: copy.undo, onAction: session.back }); };
+  const restart = () => told(again());
   const { game, prefs, phase, trouble } = state, sim = game?.sim || null, close = sim?.bars.at(-1).close;
   const calendar = React.useMemo(() => (game ? calendarOf(game, copy, lang) : null), [game, copy, lang]);
-  const [ticket, putTicket] = React.useState(NEW_TICKET), [opened, setOpened] = React.useState(false), [drawing, setDrawing] = React.useState(false);
+  const [ticket, putTicket] = React.useState(NEW_TICKET), [opened, setOpened] = React.useState(false), [drawing, setDrawing] = React.useState(false), [wrong, setWrong] = React.useState(0);
+  // Another game is another order: a sale left over has nothing to sell.
+  React.useEffect(() => putTicket(NEW_TICKET), [game?.id]);
   const order = React.useMemo(() => (sim ? orderOf(ticket, close) : null), [sim, ticket, close]);
   const figures = React.useMemo(() => (sim ? preview(sim, order) : null), [sim, order]);
   const account = settings ? accountOf(address, settings) : address.account;
+  const onWrong = React.useCallback((is) => setWrong((count) => count + (is ? 1 : -1)), []);
   const amountRef = React.useRef(null), goalRef = React.useRef(null), positionRef = React.useRef(null), barRef = React.useRef(null), goalWidget = React.useRef(null), endRef = React.useRef(null), spotRef = React.useRef(null);
 
   const setTicket = (change) => putTicket((now) => changeTicket(now, change, figures));
-  const whole = (value) => plain(value, lang, 0);
   const sentLast = React.useRef({ at: -Infinity });
   const send = () => {
     // The second half of a double press is not another order.
     const what = `${sim?.day} ${order?.side} ${order?.type}`, at = performance.now();
-    if ((sentLast.current.what === what && at - sentLast.current.at < DOUBLE_MS) || !sim || figures.error || !session.place(order)) return;
+    if ((sentLast.current.what === what && at - sentLast.current.at < DOUBLE_MS) || !sim || wrong || figures.error || !session.place(order)) return;
     sentLast.current = { what, at };
     const { side, type } = order;
-    toast(figures.met ? words.sent.met(words.ticket.types[type]) : isPriced(type) ? words.sent.priced(words.ticket.types[type], plain(order.price, lang, order.price < 1 ? 4 : 2)) : type === "rsi" ? words.sent.rsi(side, order.above, plain(order.rsi, lang)) : words.sent.market(side, whole(figures.quantity)));
+    toast(figures.met ? words.sent.met(words.ticket.types[type]) : isPriced(type) ? words.sent.priced(words.ticket.types[type], plain(order.price, lang, order.price < 1 ? 4 : 2)) : type === "rsi" ? words.sent.rsi(side, order.above, plain(order.rsi, lang)) : words.sent.market(side, sizeText(ticket, figures, words, lang)));
     putTicket(sentTicket);
     if (phone) hide();
     // The keys of the time work again at once.
@@ -127,7 +134,8 @@ export function Simulation({ address, onAddress, settings, onRetrySettings = nul
     if (phone) { session.pause(); show("ticket"); } else requestAnimationFrame(() => focusField(amountRef.current));
   };
   const openSetup = (ref) => { if (phone) show("setup"); else setOpened(true); setTimeout(() => focusField(ref?.current || document.querySelector(".sim-setup .bt-search")), 60); };
-  const takeLot = () => { session.prefer({ hidden: true, pick: null }); if (game && !isUntouched(sim)) restart(); };
+  const startWith = (pick) => { hide(); told(start(pick)); };
+  const takeLot = () => (game ? startWith(null) : choose(null));
 
   const landed = useFlights({ session, spotOf: (price) => spotRef.current?.(price) || null, lang, words,
     targets: { goal: () => goalWidget.current, position: () => (phone ? barRef.current : positionRef.current) },
@@ -144,8 +152,8 @@ export function Simulation({ address, onAddress, settings, onRetrySettings = nul
     was.current = phase;
   }, [phase, hide]);
 
-  const value = { state, session, game, sim, calendar, prefs, prefer: session.prefer, address, setAddress: onAddress, account, securities: securities || NOTHING, later, restart: () => { hide(); restart(); }, copy, words, lang,
-    ticket, order, figures, setTicket, send, quickSell, withdraw, takeLot, chooseShare: () => openSetup(null), openGoal: () => openSetup(goalRef), amountRef, goalRef };
+  const value = { state, session, game, sim, calendar, prefs, prefer: session.prefer, address, setAddress: onAddress, account, securities: securities || NOTHING, later, asking: asking && { ...asking, arrived: asking.arrived && phase !== "over" }, played: game ? playedOf(game) : prefs.pick, choose, startWith, stay, restart: () => { hide(); restart(); }, copy, words, lang,
+    ticket, order, figures, setTicket, wrong: wrong > 0, onWrong, send, quickSell, withdraw, takeLot, chooseShare: () => openSetup(null), openGoal: () => openSetup(goalRef), amountRef, goalRef };
   const goal = game && <Goal landed={landed} ref={goalWidget} />;
   return (
     <SimProvider value={value}>
@@ -158,7 +166,7 @@ export function Simulation({ address, onAddress, settings, onRetrySettings = nul
               <section className="bt-card bt-chart-card sim-chart-card" aria-label={words.chart.label}>
                 {phone && <div className="sim-goal-pin">{goal}</div>}
                 <Head goalSlot={phone ? null : goal} drawing={drawing} setDrawing={setDrawing} />
-                <Trouble />
+                <Question arrived /><Notes /><Trouble />
                 {/* Over the chart: in sight as soon as the page opens, and with the goal while days are played. */}
                 <Controls />
                 <SimChart key={game.id} drawing={drawing} spotRef={spotRef}><DayCard /></SimChart>

@@ -3,6 +3,7 @@ import { money, percent, plain, signedMoney } from "../model/format.js";
 import { tone } from "../report/tone.js";
 import { Icon } from "../ui/Icon.jsx";
 import { useSim } from "./Context.jsx";
+import { historyRows } from "./historyRows.js";
 
 const NUMBERS_FROM = 2;
 // On a phone this column is a line of the one beside it.
@@ -42,17 +43,17 @@ export function Orders() {
   );
 }
 
-/** What was done, the newest first; a sale by RSI says where the price went after it. */
+/** What was done, one row an order, the newest first; a sale by RSI says where the price went after it. */
 export function History() {
   const { sim, calendar, copy, words, lang } = useSim(), t = words.history, { close } = sim.bars.at(-1);
-  const rows = React.useMemo(() => [...sim.trades].reverse(), [sim.trades]);
+  const rows = React.useMemo(() => historyRows(sim.trades), [sim.trades]);
   return (
     <Table id="sim-history" title={t.title} none={t.none} empty={!rows.length} head={t.head}>
-      {rows.map(({ n, day, side, reason, part, quantity, price, pnl, pnlPct }) => (
-        <tr key={n} data-side={side}>
+      {rows.map(({ key, day, days, side, reason, part, quantity, price, pnl, pnlPct }) => (
+        <tr key={key} data-side={side}>
           <td className="sim-wide-only">{calendar.name(sim.start + day)}</td>
           <td className="is-text"><b className={side === "sell" ? "is-down" : "is-up"}>{side === "sell" && part ? t.part : t[side]}</b>
-            {side !== "dividend" && <small>{t.reasons[reason]}{side === "sell" && reason === "rsi" && ` · ${t.since(percent((close / price - 1) * 100, lang))}`}</small>}<small className="sim-phone-only">{calendar.name(sim.start + day)}</small></td>
+            {side !== "dividend" && <small>{t.reasons[reason]}{side === "sell" && reason === "rsi" && ` · ${t.since(percent((close / price - 1) * 100, lang))}`}{days > 1 && ` · ${t.took(days)}`}</small>}<small className="sim-phone-only">{calendar.name(sim.start + day)}</small></td>
           <td>{plain(quantity, lang, 0)}</td><td>{priceText(price, lang)}</td>
           <td className={tone(pnl)}>{pnl == null ? "—" : <>{signedMoney(pnl, lang)} {copy.sum}{side === "sell" && <small className={tone(pnlPct)}>{percent(pnlPct, lang)}</small>}</>}</td>
         </tr>

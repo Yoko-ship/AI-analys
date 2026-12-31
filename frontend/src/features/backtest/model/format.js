@@ -28,6 +28,9 @@ export const money = (value, lang) => `${plain(value, lang, 0)}\u00a0${CURRENCY[
 export const signedMoney = (value, lang) => `${value > 0 ? "+" : ""}${plain(value, lang, 0)}`;
 export const shares = (value, lang) => `${amount(value, lang)}\u00a0${SHARES[lang]}`;
 export const percent = (value, lang, digits = 1) => formatChangePercent(value, lang, digits);
+const POINTS = { ru: "п.п.", uz: "f.p.", en: "pp" };
+/** «−42,9 п.п.»: how far one per cent is from another. */
+export const points = (value, lang) => (Number.isFinite(value) ? `${percent(value, lang).replace("%", "")}\u00a0${POINTS[lang]}` : "—");
 /** A result in a headline: one that rounds to nothing is written finer, so that «loses 0%» is never said. */
 export const result = (value, lang) => percent(value, lang, value && Math.abs(value) < 0.05 ? 2 : 1);
 /** The same without its sign, after a word that already says which way: «потеряла 8%». */

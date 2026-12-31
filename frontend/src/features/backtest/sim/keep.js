@@ -3,7 +3,8 @@
 const GAME = "uz_backtest_sim", PREFS = "uz_backtest_sim_prefs";
 const VERSION = 1;
 
-export const DEFAULTS = { hidden: true, start: "3y", pick: null, pauseOnEvents: true, goalPct: 25, pace: 1 };
+/** `pick`: the share chosen, or null for one by lot, which alone is kept secret. */
+export const DEFAULTS = { start: "3y", pick: null, pauseOnEvents: true, goalPct: 25, pace: 1 };
 export const STARTS = ["3y", "2y", "1y", "random"];
 export const GOAL = { min: 1, max: 500 };
 
@@ -34,7 +35,7 @@ export const writeGame = (storage, game) => write(storage, GAME, { v: VERSION, g
 export function readPrefs(storage) {
   const kept = read(storage, PREFS) || {};
   return {
-    hidden: kept.hidden !== false, pauseOnEvents: kept.pauseOnEvents !== false,
+    pauseOnEvents: kept.pauseOnEvents !== false,
     start: STARTS.includes(kept.start) ? kept.start : DEFAULTS.start, pick: typeof kept.pick === "string" ? kept.pick : null,
     goalPct: kept.goalPct >= GOAL.min && kept.goalPct <= GOAL.max ? kept.goalPct : DEFAULTS.goalPct,
     pace: [0, 1, 2].includes(kept.pace) ? kept.pace : DEFAULTS.pace,

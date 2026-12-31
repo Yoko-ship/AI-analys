@@ -66,7 +66,8 @@ def test_the_list_holds_every_share_the_ones_that_left_included(client, market):
     assert list(items) == ['AAAA', 'BBBB', 'GONE', 'NEVR']
     assert items['AAAA'] == {'ticker': 'AAAA', 'name': 'Alfa bank', 'sector': 'finance', 'sector_label': 'Финансы и страхование', 'type': 'ordinary',
                              'price': 101, 'change_pct': 1.0, 'change_year_pct': items['AAAA']['change_year_pct'],
-                             'level': 1, 'halted': False, 'last_trade': '2026-12-25'}
+                             'level': 1, 'halted': False, 'last_trade': '2026-12-25', 'unplayable': None}
+    assert items['NEVR']['unplayable'] == {'code': 'short', 'has': 0, 'need': 60}
     assert items['BBBB']['type'] == 'preferred' and items['BBBB']['halted'] is False
     assert (items['GONE']['halted'], items['GONE']['last_trade']) == (True, market[99])
     assert (items['NEVR']['price'], items['NEVR']['level'], items['NEVR']['last_trade'], items['NEVR']['halted']) == (None, None, None, False)
