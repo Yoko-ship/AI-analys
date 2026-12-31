@@ -95,6 +95,14 @@ _STATIC_PAGES: dict[str, tuple[str, str]] = {
         "Сообщите об ошибке, предложите улучшение или задайте вопрос команде UZStock. "
         "Для отправки сообщения войдите в аккаунт.",
     ),
+    "/privacy": (
+        "Политика конфиденциальности | UZStock",
+        "Какие данные собирают сайт и приложение UZStock, зачем они нужны, сколько хранятся и как их удалить.",
+    ),
+    "/account-deletion": (
+        "Удаление аккаунта | UZStock",
+        "Как удалить аккаунт UZStock на сайте или в приложении и что происходит с вашими данными.",
+    ),
 }
 
 _STATIC_PAGES_UZ: dict[str, tuple[str, str]] = {
@@ -137,8 +145,18 @@ _STATIC_PAGES_UZ: dict[str, tuple[str, str]] = {
         "Xatolik haqida xabar bering, taklif yuboring yoki UZStock jamoasiga savol bering. "
         "Xabar yuborish uchun hisobingizga kiring.",
     ),
+    "/privacy": (
+        "Maxfiylik siyosati | UZStock",
+        "UZStock sayti va ilovasi qanday ma’lumotlarni yig‘adi, ular nima uchun kerak, qancha saqlanadi va qanday o‘chiriladi.",
+    ),
+    "/account-deletion": (
+        "Hisobni o‘chirish | UZStock",
+        "UZStock hisobini saytda yoki ilovada qanday o‘chirish va ma’lumotlaringiz bilan nima bo‘lishi.",
+    ),
 }
 _PAGES = {"ru": _STATIC_PAGES, "uz": _STATIC_PAGES_UZ}
+# Read by anyone, session or not: the app stores link to them.
+_LEGAL_PAGES = frozenset({"/privacy", "/account-deletion"})
 
 SECTOR_NAMES = {
     "finance": "Финансы", "funds": "Фонды", "energy": "Энергетика",
@@ -1027,8 +1045,8 @@ async def public_page_meta(full_path: str, query: dict[str, str] | None = None) 
     """The page for a visitor without a session: its own name where it opens for
     everyone, the sign-in shell elsewhere, share metadata for dispatched news links."""
     lang, path = split_language('/' + (full_path or '').strip('/'))
-    if path == '/':
-        return _with_body(_static_page('/', lang))
+    if path == '/' or path in _LEGAL_PAGES:
+        return _with_body(_static_page(path, lang))
     if (path in _STATIC_PAGES or path in _ALIASES or path == '/compare'
             or path.startswith((*_PRIVATE_PREFIXES, *_ENTITY_PREFIXES))):
         title = 'Войдите в аккаунт' if lang == 'ru' else 'Hisobingizga kiring'

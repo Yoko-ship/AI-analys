@@ -300,6 +300,11 @@ class Profile:
             if not self._proves_person(conn, user_id, row, password, otp, session_token):
                 raise ValueError("Confirm with your current password or authenticator code")
             cursor = conn.execute("DELETE FROM web_users WHERE id = %s", (user_id,))
+            # The visit statistics keep no reference to web_users, so nothing
+            # cascades there: their rows stay, but no longer say whose they were.
+            for table in ("web_events", "web_product_events"):
+                if conn.execute("SELECT to_regclass(%s) AS found", (table,)).fetchone()["found"]:
+                    conn.execute(f"UPDATE {table} SET user_id = NULL WHERE user_id = %s", (user_id,))  # noqa: S608 - fixed names
         return cursor.rowcount > 0
 
 

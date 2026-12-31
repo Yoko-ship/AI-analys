@@ -22,6 +22,13 @@ export function guestView(view) {
   return GUEST_VIEWS.has(view);
 }
 
+// Pages with no data behind them: they open even when the server gives no passes.
+const OPEN_VIEWS = new Set(["privacy", "accountDeletion"]);
+
+export function openView(view) {
+  return OPEN_VIEWS.has(view);
+}
+
 export function createGuestAccess({ storage, fetcher, now = Date.now }) {
   const listeners = new Set();
   let status = "open";

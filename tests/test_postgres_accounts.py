@@ -542,3 +542,20 @@ def test_a_failed_statement_does_not_poison_the_next_borrower(pg_store):
             assert conn.execute("SELECT 1 AS one").fetchone()["one"] == 1
     _, token = pg_store.accounts.register_user("after@example.test", "example-pass-123", "After")
     assert pg_store.sessions.get_user_by_token(token)
+
+
+def test_account_deletion_unlinks_the_visit_statistics(pg_store):
+    """The privacy page promises this: what stays of a deleted reader's visits
+    no longer says whose they were. Another reader's rows keep their owner."""
+    gone, _ = pg_store.accounts.register_user('leaving@example.test', 'example-pass-123')
+    stays, _ = pg_store.accounts.register_user('staying@example.test', 'example-pass-123')
+    with pg_store.database.connect() as conn:
+        # Only the column the deletion touches; the statistics own the full tables.
+        for table in ('web_events', 'web_product_events'):
+            conn.execute(f'CREATE TABLE {table} (id BIGSERIAL PRIMARY KEY, user_id BIGINT)')
+            conn.execute(f'INSERT INTO {table} (user_id) VALUES (%s), (%s), (NULL)', (gone.id, stays.id))
+    assert pg_store.profile.delete_account(gone.id, gone.email, password='example-pass-123')
+    with pg_store.database.connect() as conn:
+        for table in ('web_events', 'web_product_events'):
+            owners = [row['user_id'] for row in conn.execute(f'SELECT user_id FROM {table} ORDER BY id').fetchall()]
+            assert owners == [None, stays.id, None], table
