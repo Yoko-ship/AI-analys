@@ -179,7 +179,7 @@ export function ExcelButton({ sheet, name }) {
 export function PastMarket({ ctx }) {
   const { grid, peers } = ctx, go = ctx.years.includes(peers.live) ? peers.live : ctx.years[ctx.years.length - 1];
   return <div className="empty"><b>{t('Рыночные показатели есть только за {p}', { p: grid.short[peers.live] })}</b>
-    <p>{ctx.kind === 'bank' ? t('P/E, P/B и дивидендная доходность — по сегодняшней цене акции.') : t('P/E, P/B, дивидендная доходность и другие рыночные показатели считаются по сегодняшней цене акции.')} {t('Цены и числа акций на конец {y} года у нас нет, поэтому за этот год их не показываем.', { y: grid.short[peers.year] })}</p>
+    <p>{ctx.kind === 'bank' ? t('P/E, P/B и дивидендная доходность — по сегодняшней цене акции.') : t('P/E, P/B, дивидендная доходность и другие рыночные показатели считаются по сегодняшней цене акции.')} {t('С другими компаниями сравниваем только по ней. Показатели этой компании на конец прошлых лет — на вкладке «Коэффициенты».')}</p>
     {/* The button goes away with the year: focus follows to the year now chosen. */}
     <button type="button" className="btn" style={{ marginTop: 12 }} onClick={() => { ctx.choosePeriod(go); setTimeout(() => document.querySelector('.gbar [aria-label] button[aria-pressed="true"]')?.focus()); }}>{t('Показать {p}', { p: grid.short[go] })}</button></div>;
 }

@@ -4,7 +4,7 @@
  * cannot. The server decides which a company has and calculates every one; this
  * module only words them.
  */
-import { markLabel, markReasons } from '../../../lib/metricMarks.js';
+import { markLabel, markReasons, statusOf } from '../../../lib/metricMarks.js';
 import { lang, t, tn } from './i18n.js';
 import { BMX, LABEL, MX, dfmt, fmtRatio, money, nf, perShare } from './model.js';
 
@@ -12,6 +12,15 @@ import { BMX, LABEL, MX, dfmt, fmtRatio, money, nf, perShare } from './model.js'
 export const HOW = {
   pe: 'Стоимость всех акций по сегодняшней цене ÷ чистая прибыль за 12 месяцев', pb: 'Стоимость всех акций по сегодняшней цене ÷ собственный капитал на дату отчёта',
   dy: 'Последний дивиденд на одну акцию, о котором решили за год ÷ сегодняшняя цена акции',
+};
+
+/** How the figures that stand on a price or a share count are struck for a past year: at its own end (server: catalog/market_years.py). */
+export const YEAR_HOW = {
+  pe: 'Стоимость всех акций на конец года ÷ чистая прибыль за год', pb: 'Стоимость всех акций на конец года ÷ собственный капитал на конец года',
+  dy: 'Последний дивиденд на одну акцию, о котором решили в этом году ÷ цена акции на конец года',
+  ps: 'Стоимость всех акций на конец года ÷ выручка за год', eve: '(Стоимость всех акций на конец года + чистый долг) ÷ EBITDA за год. EBITDA — оценка',
+  eps: 'Чистая прибыль за год ÷ число всех акций на конец года, в пересчёте на сегодняшние акции', bvps: 'Собственный капитал на конец года ÷ число всех акций на конец года, в пересчёте на сегодняшние акции',
+  payout: 'Дивиденды по всем акциям, о которых решили в этом году ÷ чистая прибыль за год. Больше 100% — компания выплатила больше, чем заработала',
 };
 
 /** [name, unit, what it is, how it is struck]; 'sum' is an amount, 'share' an amount per share. */
@@ -58,7 +67,9 @@ export const COEF = {
   lic: ['Покрытие процентов', '×', 'прибыль до процентов к процентам', '(Прибыль до налога 240 + проценты 180 и 190) ÷ проценты 180 и 190'],
   pdb: ['Портфель к кредитам', '×', 'портфель на 1 сум долга', 'Лизинговый портфель ÷ кредиты и займы. Меньше 1 — портфеля не хватает, чтобы закрыть долг'],
 };
-const TODAY = new Set(['pe', 'pb', 'dy', 'ps', 'eve', 'eps', 'bvps', 'payout']), PER_SHARE = new Set(['eps', 'bvps', 'payout']);
+const TODAY = new Set(['pe', 'pb', 'dy', 'ps', 'eve', 'eps', 'bvps', 'payout']);
+/** What stands for a price multiple while today's prices are not here. */
+export const PRICES = { loading: 'цены загружаются', failed: 'цены не загрузились, обновите страницу' };
 export const isToday = k => TODAY.has(k);
 export const OVER_YEARS = new Set(['cgi', 'cgp', 'cga', 'cge', 'cgl']);
 const AT_DATE = new Set(['eqg', 'ret', 'clq', 'qlq', 'alq', 'debt', 'dte', 'ndebt', 'rese', 'invr', 'port', 'pgr', 'pdb', 'npl', 'msa', 'msl', 'msd']);
@@ -143,6 +154,13 @@ export function coefWhy(word, p, day) {
   return t(WHY[kind] || 'Для этого показателя в отчёте за {p} не хватает данных', { p, d: day ? dfmt(day) : p });
 }
 
+// The same words of a past year, which is no «last 12 months», and those it alone has.
+const THEN = {
+  price_then: 'Цены на конец {p} года нет: за 90 дней до 31 декабря сделок не было или они у нас не записаны', cap_then: 'По одному из видов акций нет цены на конец {p} года, поэтому стоимость всей компании неизвестна',
+  shares_then: 'Не удалось подтвердить, сколько акций было на конец {p} года, поэтому показатель не считается', report: 'Отчёт за {p} год не сходится, поэтому показатель не считается',
+  loss: 'За {p} год у компании убыток, доля прибыли не считается', no_dividend: 'В {p} году решений о дивидендах не было', no_dividend_data: 'Данных о дивидендах за {p} год у нас нет', no_year: 'Цены и числа акций на конец {p} года у нас нет',
+};
+
 /** A figure in its unit, without it for a ratio: amounts in the chosen scale. */
 export const coefText = (k, v, unit) => v == null ? '—' : k === 'npg' && v > 300 ? `×${nf(v / 100 + 1, 1)}` : COEF[k][1] === 'sum' ? money(v, unit) : COEF[k][1] === 'share' ? perShare(v) : fmtRatio(v, COEF[k][1]);
 /** What follows the figure in a sentence. */
@@ -163,10 +181,25 @@ function told(k, { v, say, n, marks }, unit, p, day) {
 
 /** The company's own coefficient at period i, or today's for one that stands on a price. */
 export function coefCell(ctx, k, i, label) {
+  if (isPast(ctx, k, i)) return yearCell(ctx, k, i);
   const row = isToday(k) ? todayRow(ctx.peers.today) : ctx.coef?.own?.[i];
+  if (isToday(k) && ctx.peers.prices && row?.v[k] == null && !row?.marks?.[k]) return awaited(ctx.peers.prices);
   const c = told(k, row || {}, ctx.unit, label ?? ctx.grid.short[i], row?.day);
   const place = k === 'msa' && row?.place ? t('{a}-е место из {b} банков по активам', { a: row.place[0], b: row.place[1] }) : null;
   return { ...c, place };
+}
+/** The column of today's figures: the last of the table. Any other of such a row is a past year at its own end. */
+export const todayAt = ({ peers }) => Math.max(peers.live ?? -1, peers.entry.ys.at(-1) ?? -1);
+export const isPast = (ctx, k, i) => isToday(k) && i !== todayAt(ctx);
+/** A cell whose prices are not here yet, or did not come: nobody can say that there is no figure. */
+export const awaited = prices => ({ value: null, text: prices === 'loading' ? '…' : '—', words: null, notes: [], why: t(PRICES[prices]) });
+/** P/E, EPS and the like at the end of the past year i, in the shape of `coefCell`; `unit` is of a figure that is no coefficient. */
+export function yearCell(ctx, k, i, unit) {
+  const { peers } = ctx, p = ctx.grid.short[i], row = peers.coef?.priced?.[i], none = { value: null, text: '—', words: null, notes: [] };
+  if (!row) return peers.prices ? awaited(peers.prices) : { ...none, why: t(THEN.no_year, { p }) };
+  const mark = row.marks[k], word = row.say[k], value = row.v[k] ?? mark?.value ?? null, why = mark ? markReasons({ ...mark, period: { kind: 'year', year: p } }, lang()) : THEN[word] ? t(THEN[word], { p }) : word ? coefWhy(word, p) : null;
+  if (value == null) return { ...none, words: mark ? markLabel(statusOf(mark), lang()) : WORDS[word] ? t(WORDS[word]) : null, why: why || coefWhy(null, p) };
+  return { ...none, value, text: COEF[k] ? coefText(k, value, ctx.unit) : fmtRatio(value, unit, k), why };
 }
 const todayRow = r => r && { v: r, say: r.say, n: r.n, marks: r.marks };
 /** A peer's coefficient, in the shape `peerCell` gives. */
@@ -177,7 +210,7 @@ export function coefPeer(row, k, format, dash) {
 }
 /** The period a coefficient is for, in words. */
 export const coefPeriod = (ctx, k, i, twelve, dated) => {
+  if (isPast(ctx, k, i)) return ctx.grid.short[i];
   if (OVER_YEARS.has(k)) { const last = i === ctx.grid.ytd ? i - 1 : i, n = ctx.peers.coef?.own?.[i]?.n?.[k]; return n ? `${ctx.grid.short[last - n]}–${ctx.grid.short[last]}` : ctx.grid.short[last]; }
   return k === 'npg' ? ctx.grid.short[i] : AT_DATE.has(k) || k === 'bvps' ? dated : twelve;
 };
-export const todayWhy = k => PER_SHARE.has(k) ? 'Считается по сегодняшнему числу акций и последним 12 месяцам, поэтому истории по годам нет' : 'Рыночные показатели считаются по сегодняшней цене, поэтому истории по годам нет';

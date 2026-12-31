@@ -291,29 +291,59 @@ def read(issuer_id, ticker, end, scope, *, include_reviewed=True):
         if 'share_disclosure_heads' in tables:
             row = c.execute('SELECT v.* FROM share_disclosure_heads h JOIN share_disclosure_versions v ON v.id=h.version_id '
                             'WHERE h.issuer_id=? AND h.ticker=? AND h.period_end=? AND h.scope=?', key).fetchone()
-        if row:
-            data, version = _validate(json.loads(row['payload_json'])), row['id']
-            if (data['issuer_id'], data['ticker'], data['period_end'], data['scope']) != key:
-                return None
-            if reviewed:
-                resolved = 'share_disclosure_resolutions' in tables and c.execute(
-                    'SELECT 1 FROM share_disclosure_resolutions WHERE version_id=? AND reviewed_version_id=?',
-                    (version, reviewed[1]),
-                ).fetchone()
-                if not resolved:
-                    if _conflicts(data, reviewed[0]):
-                        return None
-                    # Keep a complete EPS basis and its source intact when an
-                    # attachment can only corroborate point-in-time shares.
-                    richer_rights = 'preferred_liquidation' in reviewed[0] and 'preferred_liquidation' not in data
-                    if not _has_eps_basis(data) and (_has_eps_basis(reviewed[0]) or richer_rights):
-                        data, version = deepcopy(reviewed)
-        elif reviewed:
-            data, version = deepcopy(reviewed)
-        else:
-            return None
+        resolved = bool(row and reviewed and 'share_disclosure_resolutions' in tables and c.execute(
+            'SELECT 1 FROM share_disclosure_resolutions WHERE version_id=? AND reviewed_version_id=?',
+            (row['id'], reviewed[1])).fetchone())
     finally:
         c.close()
+    return _settled(key, row, reviewed, resolved)
+
+
+def at_year_ends(scope='separate'):
+    """{(issuer_id, ticker, year): disclosure} of every issuer's 31 December, as `read` gives each, in one reading."""
+    chosen = lambda key: key[3] == scope and key[2].endswith('-12-31')
+    reviewed = {key: found for key, found in _reviewed(REVIEWED).items() if chosen(key)}
+    rows, resolved = {}, set()
+    c = get_catalog_conn()
+    try:
+        tables = dbx.tables(c)
+        if 'share_disclosure_heads' in tables:
+            for row in c.execute('SELECT h.issuer_id, h.ticker, h.period_end, h.scope, v.id, v.payload_json FROM share_disclosure_heads h '
+                                 'JOIN share_disclosure_versions v ON v.id=h.version_id WHERE h.scope=?', (scope,)):
+                key = tuple(row[k] for k in ('issuer_id', 'ticker', 'period_end', 'scope'))
+                if chosen(key):
+                    rows[key] = row
+        if 'share_disclosure_resolutions' in tables:
+            resolved = {(r['version_id'], r['reviewed_version_id']) for r in c.execute('SELECT version_id, reviewed_version_id FROM share_disclosure_resolutions')}
+    finally:
+        c.close()
+    out = {}
+    for key in rows.keys() | reviewed.keys():
+        row, known = rows.get(key), reviewed.get(key)
+        found = _settled(key, row, known, bool(row and known and (row['id'], known[1]) in resolved))
+        if found:
+            out[(key[0], key[1], int(key[2][:4]))] = found
+    return out
+
+
+def _settled(key, row, reviewed, resolved):
+    """What stands of the stored disclosure and the reviewed one of the same day."""
+    if row:
+        data, version = _validate(json.loads(row['payload_json'])), row['id']
+        if (data['issuer_id'], data['ticker'], data['period_end'], data['scope']) != key:
+            return None
+        if reviewed and not resolved:
+            if _conflicts(data, reviewed[0]):
+                return None
+            # Keep a complete EPS basis and its source intact when an
+            # attachment can only corroborate point-in-time shares.
+            richer_rights = 'preferred_liquidation' in reviewed[0] and 'preferred_liquidation' not in data
+            if not _has_eps_basis(data) and (_has_eps_basis(reviewed[0]) or richer_rights):
+                data, version = deepcopy(reviewed)
+    elif reviewed:
+        data, version = deepcopy(reviewed)
+    else:
+        return None
     if (data.get('ordinary_only') or data.get('ordinary_only_at_end')) and data.get('class_capital_thousand'):
         if Decimal(str(data['class_capital_thousand']['preferred_share_capital'])) > 0:
             return None

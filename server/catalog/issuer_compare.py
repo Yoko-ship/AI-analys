@@ -14,8 +14,9 @@ place among the others (`below`).
 
 Market multiples (P/E, P/B, P/S, EV/EBITDA, dividend yield) come from
 the terminal screener and are today's: they stand beside the issuer's latest
-period only (`live`), because today's price says nothing of an earlier year and
-the share count of that date is not kept.
+period only (`live`), because today's price says nothing of an earlier year. The
+issuer's own past years have those of their own ends (`coef.priced`, see
+server.catalog.market_years): its history, which ranks nobody.
 
 A bank's loans and deposits of households and companies, and its NPL share,
 come from the CBU tables published for the first day after the period ends.
@@ -27,7 +28,7 @@ from typing import Any
 
 from datetime import date, timedelta
 
-from server.catalog import coefficients, issuer_model as m, issuer_twelve
+from server.catalog import coefficients, issuer_model as m, issuer_twelve, market_years
 from server.terminal.cbu import ranked_banks
 from unified import status
 
@@ -281,6 +282,14 @@ def _self_rows(co: m.Issuer, sel, metrics):
                 for i, v in zip(ys, hv)]
         rows[k] = {**({} if k in coefficients.ALL else {'hv': [None if market else drawn[i].get(k) for i in ys]}), 'med': med, 'heat': heat, 'trend': trend}
     return ys, rows
+
+
+def _priced_heat(ys, priced, k, direction) -> list:
+    """The colour of the past years of a figure that stands on a price, against what is usual for the company; today's has none."""
+    values = [(priced.get(i) or {'v': {}})['v'].get(k) for i in ys]
+    held = [v for v in values if v is not None]
+    med, span = median(held), ((max(held) - min(held)) or 1) if held else 1
+    return [None if v is None else max(-1.0, min(1.0, (v - med) / span * 2 * direction)) for v in values]
 
 
 def _pool_rows(co, chosen, today, metrics):
@@ -539,6 +548,10 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
     chord_metrics = tuple(x for x in score_metrics if x[0] != 'er')
     size_key = 'as' if bank else 'rev'
     years, sels = {}, {}
+    mine = (market or {}).get(co.ticker)
+    bad = m.bad_periods(co, m.dq_checks(co)) if mine else {}
+    now = max(m.avail_years(co), default=None)  # the column of today's figures; `live` is the year before where its report cannot be compared
+    priced = {i: row for i in range(co.grid['n']) if i != now and (row := market_years.priced(co, i, mine, i in bad))}
 
     def add(year):
         at = peer_at(group, co.kind, year, mk(year), (cbu.get(year) or {}).get('rows') if bank else None, end, co.ticker if co.twelve else None, co.ticker)
@@ -556,6 +569,9 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
         y = years[year]
         at = y['at']
         ys, self_rows = _self_rows(co, sel, ratio_metrics)
+        for k, _unit, direction in ratio_metrics:
+            if priced and direction and k in market_years.KEYS:
+                self_rows[k]['heat'] = _priced_heat(ys, priced, k, direction)
         pools = {}
         for name in ('same', 'all'):
             pool = y[name] if len(y[name]) + 1 >= FEWEST else []  # two companies of a type are nobody to compare with
@@ -580,7 +596,7 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
              **({'day': cbu_day(co.grid, i), 'place': (((cbu.get(i) or {}).get('rows') or {}).get(co.ticker) or {}).get('place')} if bank else {})}
             for i, row in enumerate(co.coefficients)]
     return {'kind': co.kind, 'years': years, 'sel': sels, 'live': live,
-            'coef': {'family': own, 'keys': coefficients.KEYS[own], 'hidden': coefficients.HIDDEN[own], 'own': told, 'chord': len(chord_metrics)}}
+            'coef': {'family': own, 'keys': coefficients.KEYS[own], 'hidden': coefficients.HIDDEN[own], 'own': told, 'chord': len(chord_metrics), **({'priced': priced} if priced else {})}}
 
 
 def convert_compare(view: dict[str, Any], rates: list[dict | None]) -> dict[str, Any]:
@@ -617,7 +633,8 @@ def convert_compare(view: dict[str, Any], rates: list[dict | None]) -> dict[str,
         if entry.get('pools'):  # the issuer's amount and the group's, beside the ratios
             sels[sel]['pools'] = {name: {**pool, 'rows': {k: {**r, **{f: money(k, r[f], view['live'] if k in coefficients.TODAY else entry['year']) for f in ('mv', 'pmed')}} if k in coefficients.MONEY else r
                                                          for k, r in pool['rows'].items()}} for name, pool in entry['pools'].items()}
-    return {**view, 'years': years, 'sel': sels, 'coef': {**view['coef'], 'own': [told(row, i) for i, row in enumerate(view['coef']['own'])]}}
+    return {**view, 'years': years, 'sel': sels, 'coef': {**view['coef'], 'own': [told(row, i) for i, row in enumerate(view['coef']['own'])],
+                                                                  **({'priced': {i: told(row, i) for i, row in view['coef']['priced'].items()}} if view['coef'].get('priced') else {})}}
 
 
 def _short(value):

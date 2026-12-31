@@ -151,6 +151,11 @@ def alone(table: dict[str, Any]) -> dict[str, Any]:
     return {**table, "rows": [{**r, "pe": None, "ep": None, "pb": None, "ps": None} for r in table["rows"]]}
 
 
+def sent(table: dict[str, Any]) -> dict[str, Any]:
+    """The table as a reader gets it, without what the issuer page alone is made of."""
+    return {k: v for k, v in table.items() if k != "market_years"}
+
+
 def peers(table: dict[str, Any], ticker: str) -> dict[str, Any]:
     """The rows of one issuer's own kind, as screener(peer_ticker=…) gives them."""
     kind = next((r["kind"] for r in table["rows"] if r["ticker"] == ticker.upper()), None)

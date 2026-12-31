@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { BANK_RVSETS, MONEY_KEYS, RVSETS, perShare, auditText, availYears, issuerText, balanceWhy, BANK_ROWS, bankValue, company, DQROWS, dqText, kpiSize, labelGrid, money, nearIdx, nf, qualitySummary, scaleForCurrency, selYear, signed, unitText, plIdx, withheldNote, withheldText, reportsText, stampText } from '../frontend/src/features/catalog/issuer/model.js';
 import { whyMissing, whyNoLine } from '../frontend/src/features/catalog/issuer/reasons.js';
+import { coefCell, yearCell } from '../frontend/src/features/catalog/issuer/coefficients.js';
 import { setLang, t, tn } from '../frontend/src/features/catalog/issuer/i18n.js';
 import { DICT } from '../frontend/src/features/catalog/issuer/i18n-dict.js';
 
@@ -513,4 +514,18 @@ test('a page sent to a reader still says why a balance is not shown', () => {
   const co = company('OCBK', { kind: 'bank', grid: GRID, why: [{ row: 'bal', y: 6, code: 'bank_balance_gap', args: { pct: 7.05, equity_is_profit: true } }, { row: 'have', y: 2, code: 'no_report', args: {} }] });
   assert.equal(balanceWhy(co, 6), 'баланс не сходится: разница 7,1%, в строке капитала — прибыль периода');
   assert.equal(balanceWhy(co, 2), 'отчёта нет');
+});
+
+test('a figure on a price is today\'s in the last column alone; the year it is compared on keeps its own', () => {
+  setLang('ru');
+  // The nine months cannot be compared, so today's price is set against 2025 (`live`), yet 2025 has a December of its own.
+  const row = (v, say = {}, marks = {}) => ({ v, say, marks, price: [] });
+  const ctx = prices => ({ unit: 'bn', ccy: 'UZS', grid: { short: ['2024', '2025', '9 мес. 2026'] }, peers: { live: 1, prices, today: { eps: 70 }, entry: { ys: [0, 1, 2] },
+    coef: prices ? {} : { priced: { 0: row({}, { eps: 'loss', ps: 'shares_then' }, { pe: { value: null, status: 'loss', marks: ['loss'] } }), 1: row({ eps: 60, pe: 12.5 }) } } } });
+  assert.deepEqual([1, 2].map(i => coefCell(ctx(null), 'eps', i).value), [60, 70]);
+  assert.equal(yearCell(ctx(null), 'pe', 1, '×').text, '12,50');
+  assert.match(yearCell(ctx(null), 'pe', 0, '×').why, /За 2024 год у компании убыток/);
+  assert.match(coefCell(ctx(null), 'ps', 0).why, /на конец 2024 года/);
+  assert.equal(coefCell(ctx('loading'), 'eps', 1).text, '…');
+  assert.equal(coefCell(ctx('failed'), 'eps', 1).why, 'цены не загрузились, обновите страницу');
 });

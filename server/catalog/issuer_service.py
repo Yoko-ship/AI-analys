@@ -201,9 +201,11 @@ def quarters(ticker: str, ccy: str = 'UZS') -> dict[str, Any]:
 
 
 def market_map(screener: dict | None) -> dict[str, dict]:
-    """Screener rows by every ticker of the issuer."""
-    out = {}
+    """Screener rows by every ticker of the issuer, with its past years (market_years) beside today."""
+    out, past = {}, (screener or {}).get('market_years') or {}
     for row in (screener or {}).get('rows') or []:
+        if row.get('ticker') in past:
+            row = {**row, 'market_years': past[row['ticker']]}
         for t in [row.get('ticker'), *(row.get('tickers') or [])]:
             if t and t not in out:
                 out[t] = row
@@ -212,7 +214,7 @@ def market_map(screener: dict | None) -> dict[str, dict]:
 
 def market_digest(market: dict[str, dict]) -> str:
     """The figures of `market_map` that the comparison draws, as a cache key."""
-    used = {t: [r.get(k) for k in ('pe', 'pb', 'ps', 'dy', 'price', 'marks', 'market_cap', 'market_cap_reason', 'issuer_shares', 'issuer_par', 'dividends_12m')] + [(r.get('unified') or {}).get('pe_end'), {k: (r.get('metric_reasons') or {}).get(k) for k in ('pe', 'pb', 'ps')}] for t, r in sorted(market.items())}
+    used = {t: [r.get(k) for k in ('pe', 'pb', 'ps', 'dy', 'price', 'marks', 'market_cap', 'market_cap_reason', 'issuer_shares', 'issuer_par', 'dividends_12m', 'market_years')] + [(r.get('unified') or {}).get('pe_end'), {k: (r.get('metric_reasons') or {}).get(k) for k in ('pe', 'pb', 'ps')}] for t, r in sorted(market.items())}
     return hashlib.sha256(json.dumps(used, default=str).encode()).hexdigest()
 
 

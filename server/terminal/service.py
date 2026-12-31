@@ -112,7 +112,8 @@ def _issued(group, whole):
     if not whole or without or not shares:
         return {'issuer_shares': None, 'issuer_par': None, 'share_classes': None}
     pars = [analytics.number(c.get('nominal')) for c in group]
-    classes = [{'ticker': c['ticker'], 'preferred': bool(c.get('is_preferred') or c.get('share_type') == 'preferred'), 'shares': analytics.number(c.get('shares_outstanding'))} for c in group]
+    classes = [{'ticker': c['ticker'], 'preferred': bool(c.get('is_preferred') or c.get('share_type') == 'preferred'), 'shares': analytics.number(c.get('shares_outstanding')),
+                'isin': str(c.get('isin') or '').upper(), 'par': p, 'traded': bool(c.get('last_trade_date')) or c.get('inactive') is not True} for c, p in zip(group, pars)]
     return {'issuer_shares': shares, 'issuer_par': sum(p * c['shares'] for p, c in zip(pars, classes)) if all(pars) else None, 'share_classes': classes}
 
 
@@ -254,6 +255,7 @@ async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=Non
     # SQLite issuer reads contend across executor threads: the 65-issuer
     # production probe took 1.33s serialized versus 4.19s with six readers.
     semaphore = asyncio.Semaphore(1)
+    paid_by = {}
 
     async def load(company):
         ticker = company["ticker"]
@@ -277,7 +279,7 @@ async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=Non
                          message="Проверить число акций: P/B > 10", details={"pb": row["pb"]},
                          dedupe_key=f"{ticker}:{form}:{scope}:{row['period']}:{context.get('market_date')}:{row['pb']}")
         bank = central["banks"].get(_cbu_ticker(central["banks"], ticker, company.get("tickers")), {}) if company["kind"] == "bank" else {}
-        payments = await asyncio.to_thread(dividends.read_snapshot, ticker)
+        payments = paid_by[ticker] = await asyncio.to_thread(dividends.read_snapshot, ticker)
         dividend = _security_dividend(payments, context) if year is None else {"dy": None}
         paid = {"dividends_12m": dividends.over_twelve_months(payments, context.get("share_classes"))} if year is None else {}
         return explain_missing({**company, **row, **context, **paid, "dy": dividend["dy"], "dividend": dividend,
@@ -286,10 +288,22 @@ async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=Non
                                historical_dividend=year is not None)
 
     rows = await asyncio.gather(*(load(c) for c in companies))
+    # The table every reader shares alone (market_table), and only for the issuer page: no route sends it.
+    past = {"market_years": await asyncio.to_thread(_market_years, rows, paid_by)} if form == "NSBU" and year is None and not peer_ticker and not only else {}
     return {"ok": True, "rows": rows, "years": sorted({p for r in rows for p in r["years"] if len(str(p)) == 4}, reverse=True),
             "standard": form, "scope": scope, "deposit_rate": (central.get("deposit") or {}).get("value"),
             "deposit": central.get("deposit"), "sector_series": central.get("sector_series", {}),
-            "as_of": datetime.now(timezone.utc).isoformat()}
+            "as_of": datetime.now(timezone.utc).isoformat(), **past}
+
+
+def _market_years(rows, payments):
+    """The prices and share counts at the end of past years. Without them the table still stands."""
+    from server.catalog import market_years
+    try:
+        return market_years.of_all(rows, payments)
+    except Exception:
+        logger.exception("Past years' prices unavailable")
+        return {}
 
 
 def _current_bank_peers(base, companies, form, scope):

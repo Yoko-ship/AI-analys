@@ -939,6 +939,7 @@ test('bank peers: growth of the nine months, households and companies from the C
   // Today's price says nothing of 2025.
   await box.getByRole('button',{name:'Рынок',exact:true}).click();
   await expect(box).toContainText('Рыночные показатели есть только за 9 мес. 2026');
+  await expect(box,'its own past years are on another tab').toContainText('на конец прошлых лет — на вкладке «Коэффициенты»');
   await box.getByRole('button',{name:'Показать 9 мес. 2026'}).click();
   await expect(issuer.locator('.gbar [aria-label="Год"] button[aria-pressed="true"]')).toHaveText('9 мес. 2026');
   await expect(issuer.locator('.gbar [aria-label="Год"] button[aria-pressed="true"]'),'focus follows the button that went away').toBeFocused();
@@ -1666,6 +1667,53 @@ test('a coefficient struck over years names their number, one of today stands be
   await expect(ratioRow(page,'Прибыль на акцию').locator('td.pp')).toContainText('68');
   await expect(ratioRow(page,'Капитал на акцию').locator('td.md')).toHaveText('—');
   await expect(ratioRow(page,'Доля прибыли на дивиденды').locator('td.pp')).toContainText('29,4%');
+});
+
+// «Почему в большинстве случаев отсутствуют эти данные»: one sentence stood in place of every year.
+for(const [ticker,width,theme,language,cells] of [
+  ['TSTA',1440,'dark','ru',{'P/E':['—','—','—','—','8,97','12,50'],'P/B':[null,null,null,null,'1,53','2,13'],'Див. доходность':[null,null,null,null,'3,3','2,4'],'P/S':[null,null,null,null,'1,02','1,42'],'EV/EBITDA':[null,null,null,null,'5,62','7,33'],
+    'Прибыль на акцию':['—','—','—','68','68','68'],'Капитал на акцию':[null,null,null,'400','400','400'],'Доля прибыли на дивиденды':[null,null,null,'не платила','29,4','29,4']}],
+  ['TSTA',390,'light','uz',{'P/E':['—','—','—','—','8,97','12,50'],'Прибыль на акцию':['—','—','—','68','68','68']}],
+  ['HMKB',390,'dark','ru',{'P/E':['—','—','—','—','2,15','3,01'],'Прибыль на акцию':['—','—','—','—','11,39','13,61'],'Капитал на акцию':[null,null,null,null,'41,2','53,51']}],
+  ['HMKB',1440,'light','en',{'P/E':['—','—','—','—','2.15','3.01'],'P/B':[null,null,null,null,'0.59','0.77']}],
+])test(`the past years of «Оценка рынком» and «На акцию» have their own figures or a reason (${ticker}, ${language}, ${width}px)`,async({page},testInfo)=>{
+  await setup(page,{ticker,func:'RAT',width,theme,language});
+  const table=page.locator('table.mx');
+  await expect(table.locator('td[rowspan]')).toHaveCount(0);
+  for(const [name,years] of Object.entries(cells)){
+    const row=ratioRow(page,DICT[name]?tr(name,language):name).locator('td.c');
+    await expect(row,`${name}: every column of the table`).toHaveCount(await table.locator('thead tr').nth(1).locator('th').count()-4);
+    for(const [i,figure] of years.entries())if(figure)await expect(row.nth(i),`${name}, ${2020+i}`).toHaveText(figure);
+  }
+  // The last column is today's figure, the very one compared with the others.
+  const today=(await ratioRow(page,'P/E').locator('td.pp').innerText()).match(/[\d.,]+/)[0];
+  await expect(ratioRow(page,'P/E').locator('td.c').last()).toHaveText(today);
+  const tap=async(name,i)=>{const cell=ratioRow(page,DICT[name]?tr(name,language):name).locator('td.c').nth(i).locator('button');await cell.evaluate(el=>el.scrollIntoView({block:'center',inline:'end'}));await cell.click();return page.getByTestId('why-card');};
+  const card=await tap('P/E',5),deal=ticker==='TSTA'?/TSTA.*850/:/HMKB.*41/;
+  await expect(card).toContainText('2025');await expect(card).toContainText('÷');await expect(card).toContainText(deal);await expect(card).toContainText(/29/);
+  await tap('P/E',0);
+  await expect(card).toContainText(tr('Не удалось подтвердить, сколько акций было на конец {p} года, поэтому показатель не считается',language).replace('{p}','2020'));
+  await expect(page.getByRole('tooltip')).toContainText('2020');
+  if(ticker==='TSTA'){await tap('P/E',3);await expect(card).toContainText(tr('Цены на конец {p} года нет: за 90 дней до 31 декабря сделок не было или они у нас не записаны',language).replace('{p}','2023'));}
+  const mute=await table.locator('td.c.na button').evaluateAll(all=>all.filter(b=>!(b.title||'').trim().replace(/^[^.]*\.\s*/,'')).length);
+  expect(mute,'an empty cell without a reason').toBe(0);
+  const spills=await table.locator('td.c').evaluateAll(all=>all.filter(c=>{const b=c.getBoundingClientRect();return [...c.querySelectorAll('button')].some(x=>{const r=x.getBoundingClientRect();return r.right>b.right+1.5||r.left<b.left-1.5||x.scrollWidth>x.clientWidth+1;});}).map(c=>c.innerText));
+  expect(spills).toEqual([]);
+  await noSideways(page);
+  await page.locator('.card.box').filter({has:table}).screenshot({path:testInfo.outputPath(`past-years-${ticker}-${language}-${width}.png`)});
+});
+
+test('the past years say that prices are loading or did not load, never that there are none',async({page})=>{
+  let open;const gate=new Promise(resolve=>{open=resolve;}),priced=url=>url.pathname.endsWith('/compare')&&url.searchParams.get('market')==='true';
+  const plain=structuredClone(payloads.compare.UZS.TSTA);delete plain.coef.priced;for(const y of Object.values(plain.years))for(const r of Object.values(y.at))for(const k of ['pe','pb','dy','ps','eve','eps','bvps','payout']){r[k]=null;if(r.marks)delete r.marks[k];if(r.say)delete r.say[k];}
+  await setup(page,{ticker:'TSTA',func:'BS'});
+  await page.route(url=>url.pathname.endsWith('/compare'),async route=>{const url=new URL(route.request().url());if(!priced(url))return route.fulfill({json:plain});await gate;return route.fulfill({status:500,json:{detail:'off'}});});
+  await page.goto('/catalog?t=TSTA&f=RAT');
+  const cell=ratioRow(page,'P/E').locator('td.c').nth(4);
+  await expect(cell).toHaveText('…');await expect(cell.locator('button')).toHaveAttribute('title',/цены загружаются/);
+  await expect(ratioRow(page,'Прибыль на акцию').locator('td.c').last()).toHaveText('…');
+  open();
+  await expect(cell.locator('button')).toHaveAttribute('title',/цены не загрузились/);
 });
 
 test('an insurer: its combined ratio, and a line the report lacks is named instead of a figure',async({page},testInfo)=>{

@@ -149,7 +149,7 @@ async def api_terminal_screener(form: Literal["NSBU", "MSFO"] = "NSBU",
                                rv: bool = False):
     from server.terminal import market_table, service
     if year is None and not rv:
-        table = await market_table.aread(form, scope)
+        table = market_table.sent(await market_table.aread(form, scope))
         return market_table.peers(table, peer_ticker) if peer_ticker else table
     selection = {'peer_ticker': peer_ticker.upper()} if peer_ticker else {}
     if rv and peer_ticker and year is None:

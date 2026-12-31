@@ -91,6 +91,22 @@ def _market_of(ticker, filing):
             'market_date': '2026-12-18', 'market_cap': charter * 8, 'issuer_shares': charter / 100, 'issuer_par': charter * (1.5 if ticker == 'TSTD' else 1), 'dividends_12m': {'total': charter * .2, 'decisions': 1}}
 
 
+def _past_years(ticker, classes, closes, counts, payments):
+    """The company at the end of its past years: {year: (the last deal, its day)} of its ordinary share, and the
+    count the report of the year discloses. A year with neither says so."""
+    from server.catalog import market_years
+    row = {'ticker': ticker, 'isin': f'UZ{ticker}', 'share_type': 'ordinary', 'share_classes': [{'ticker': ticker, 'isin': f'UZ{ticker}', 'preferred': False, 'shares': classes, 'par': None, 'traded': True}]}
+    return market_years.of_issuer(row, payments, {(f'UZ{ticker}', y): {'close': price, 'date': day} for y, (price, day) in closes.items()}, market_years.ended(TODAY),
+                                  {y: {'ordinary_shares': str(n), 'ordinary_only_at_end': True} for y, n in counts.items()})
+
+
+def _made_up_years(filing):
+    """TSTA: two whole years, one with no deal near its end, and earlier ones whose share count nothing confirms."""
+    count = {int(y): round(filing['lines']['F1:410'][i] * 10) for i, y in enumerate(YEARS)}  # at par 100, amounts in thousands
+    return _past_years('TSTA', count[2025], {2025: (850.0, '2025-12-29'), 2024: (610.0, '2024-12-26'), 2023: (700.0, '2023-08-14'), 2022: (500.0, '2022-12-28')},
+                       {y: count[y] for y in (2023, 2024, 2025)}, [{'decision_date': f'{y}-06-20', 'pub_date': f'{y}-06-21', 'ordinary_amount': 20.0, 'preferred_amount': None} for y in (2024, 2025)])
+
+
 def _main_table(day, issuers):
     """A made-up CBU table «main»: the two banks' own assets, and the rest of a sector of four."""
     i = YEARS.index(str(int(day[:4]) - 1))
@@ -153,8 +169,9 @@ def build():
              'previous': None if pq is None else {'value': pv, 'quality': pq}} for form, code, label, cv, cq, pv, pq in f['rows']]}
             for key, f in filings.items() if key.startswith(f'{ticker}_')]
 
-    market = svc.market_map(SCREENER)
-    made_market = svc.market_map({'rows': [_market_of(t, filing) for t, (filing, _) in made.items()]})
+    bank_years = _past_years('HMKB', SHARES['HMKB'][0], {2025: (41.0, '2025-12-29'), 2024: (24.5, '2024-12-27')}, {2025: SHARES['HMKB'][0], 2024: SHARES['HMKB'][0]}, [])
+    market = svc.market_map({**SCREENER, 'market_years': {'HMKB': bank_years}})
+    made_market = svc.market_map({'rows': [_market_of(t, filing) for t, (filing, _) in made.items()], 'market_years': {'TSTA': _made_up_years(made['TSTA'][0])}})
     with mock.patch.object(peer_pack, 'load_columns', columns), mock.patch.object(peer_pack, 'build', lambda: pack), \
             mock.patch.object(peer_pack, 'fingerprint', lambda: 'fixture'), mock.patch.object(usd_rates, 'usd_rate', _rate), \
             mock.patch.object(usd_rates, 'today', lambda: TODAY), mock.patch.object(issuer_view, '_today', lambda: TODAY), \

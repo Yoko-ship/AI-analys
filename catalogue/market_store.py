@@ -509,6 +509,38 @@ def quote_at(isin, as_of):
         conn.close()
 
 
+def year_closes(isins: Sequence[str], last_year: int) -> dict[tuple[str, int], dict[str, Any]]:
+    """{(isin, year): {'close', 'date'}} of the last traded session of each year up to `last_year`,
+    under the rule of `quote_at`, for every security in one question."""
+    codes = list(dict.fromkeys(str(i).strip().upper() for i in (isins or []) if str(i or "").strip()))
+    if not codes:
+        return {}
+    traded = "close_price>0 AND (quantity>0 OR turnover>0 OR trade_count>0)"
+    conn = catalogue_storage.get_catalog_conn()
+    try:
+        rows = conn.execute(
+            f"""
+            WITH last AS (
+                SELECT isin, SUBSTR(trade_date, 1, 4) AS year, MAX(REPLACE(trade_date, '-', '')) AS day
+                FROM catalog_quote_history
+                WHERE isin IN ({','.join('?' * len(codes))}) AND trade_date <= ? AND {traded}
+                GROUP BY isin, SUBSTR(trade_date, 1, 4)
+            )
+            SELECT last.isin, last.day, history.close_price
+            FROM last JOIN catalog_quote_history AS history ON history.isin = last.isin
+                AND history.trade_date IN (last.day, SUBSTR(last.day, 1, 4) || '-' || SUBSTR(last.day, 5, 2) || '-' || SUBSTR(last.day, 7, 2))
+            WHERE {traded}
+            ORDER BY last.isin, last.day, history.trade_date
+            """, [*codes, f'{last_year}1231']).fetchall()
+    finally:
+        conn.close()
+    out: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in rows:
+        day = row["day"]
+        out.setdefault((row["isin"], int(day[:4])), {"close": row["close_price"], "date": f"{day[:4]}-{day[4:6]}-{day[6:]}"})
+    return out
+
+
 def trade_day(isin, trade_date):
     """Shares and UZS traded in this issue on one day, or None when that day is not recorded."""
     conn = catalogue_storage.get_catalog_conn()
