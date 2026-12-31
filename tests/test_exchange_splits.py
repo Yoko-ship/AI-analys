@@ -320,16 +320,13 @@ def test_another_process_restates_by_the_same_list(monkeypatch):
             corporate_actions.use_exchange_splits({})
             initializer(*arguments)
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
+        def shutdown(self, **_):
+            pass
 
         def submit(self, *call):
-            return SimpleNamespace(result=lambda: call[0](*call[1:]))
+            return SimpleNamespace(result=lambda timeout: call[0](*call[1:]))
 
     monkeypatch.setattr(parallel, "ProcessPoolExecutor", Pool)
     monkeypatch.setattr(parallel, "workers", lambda jobs: 2)
-    monkeypatch.setattr(parallel.os, "nice", lambda by: by)
+    monkeypatch.setattr(parallel.os, "nice", lambda by: by, raising=False)
     assert [len(actions) for actions, _ in parallel.each(corporate_actions.actions_for, [NEW, "URTS"])] == [1, 1]

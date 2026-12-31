@@ -8,7 +8,7 @@ import os
 import reports_catalog as catalog_store
 import catalogue.exchange_splits as exchange_splits
 import catalogue.market_store as catalogue_market_store
-from server import parallel
+from server import parallel, reader_watch
 import server.audit.jobs as audit_jobs
 import server.catalog.jobs as catalog_jobs
 import server.http as http
@@ -148,6 +148,7 @@ async def _on_startup(app) -> None:
         from marketing.worker import run_loop
         _start_task(app, run_loop(), "marketing-worker")
     app.state.minute_history_stop = minute_history.start()
+    _start_task(app, reader_watch.watch(), "reader-watch")
 
 
 def _start_task(app, coroutine, name):

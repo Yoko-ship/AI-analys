@@ -533,6 +533,34 @@ def test_processes_that_cannot_start_leave_the_work_to_this_one(monkeypatch):
     assert [value for value, _ in parallel.each(int, "12345678")] == [1, 2, 3, 4, 5, 6, 7, 8]
 
 
+def _workers_there(jobs):
+    from server import parallel
+    return parallel.workers(jobs)
+
+
+def test_a_worker_starts_no_workers_of_its_own(monkeypatch):
+    """30.12.2026: 8 workers started 8 each, one ended with its own at work and
+    waited for them for ever; every batch and then every reader waited for it."""
+    from server import parallel
+    monkeypatch.setenv("CATALOG_PROCESSES", "2")
+    assert parallel.workers(80) == 2
+    assert parallel.each(_workers_there, [80] * 8) == [(0, None)] * 8
+
+
+def test_a_batch_that_does_not_end_is_given_up(monkeypatch):
+    from server import parallel
+    monkeypatch.setenv("CATALOG_PROCESSES", "2")
+    monkeypatch.setattr(parallel, "LIMIT_S", 4)
+    monkeypatch.setattr(parallel, "GRACE_S", .5)
+    started = time.monotonic()
+    answers = parallel.each(time.sleep, [0, 0, 0, 0, 0, 0, 120, 120])
+    assert time.monotonic() - started < 30
+    assert answers[:6] == [(None, None)] * 6, "what was read is kept"
+    assert all(error for _, error in answers[6:]), "the rest is named as failed, so it is read again"
+    assert not parallel._turn.locked()
+    assert parallel.each(int, "12345678") == [(n, None) for n in range(1, 9)], "the next batch runs"
+
+
 def test_the_table_takes_what_other_processes_read(market, monkeypatch):
     from server import parallel
     from server.terminal import market_table, service
