@@ -20,6 +20,8 @@ export function openState(given) {
     // of the backtest when it said so: one chosen after that is brought along.
     asked: given.mode === "sim" && given.ticker ? { ticker: given.ticker, link: true } : null, played: undefined, settled: null,
     period: ALLOWED[interval].includes(given.period) ? given.period : DEFAULT_PERIOD[interval],
+    // The reader's own dates, { from, to }, in place of the period.
+    range: given.range || null,
     strategy, template: templateOf(strategy), from: templateOf(strategy),
     // What a link could not say, until the reader changes the strategy.
     misread: given.misread ? strategy : null,
@@ -41,7 +43,8 @@ const CHANGES = {
   // The simulation plays `ticker`, or a share it keeps secret; whatever it was asked for is dealt with.
   played: (state, { ticker }) => { const known = ticker || state.ticker; return { ...state, ticker: known, played: ticker, settled: known, asked: null }; },
   interval: (state, { interval }) => (ALLOWED[interval] ? { ...state, interval, period: ALLOWED[interval].includes(state.period) ? state.period : DEFAULT_PERIOD[interval] } : state),
-  period: (state, { period }) => (ALLOWED[state.interval].includes(period) ? { ...state, period } : state),
+  period: (state, { period }) => (ALLOWED[state.interval].includes(period) ? { ...state, period, range: null } : state),
+  range: (state, { range }) => ({ ...state, range }),
   // The reader's risk stays: strategies are compared with the same one.
   template: (state, { id }) => (template(id) ? { ...state, strategy: { ...state.strategy, ...templateById(id).strategy }, template: id, from: id, loaded: null } : state),
   load: (state, { saved }) => {

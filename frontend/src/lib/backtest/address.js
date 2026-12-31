@@ -1,7 +1,7 @@
 // All of a backtest's settings in its address (§2, §6в): a link gives the same result.
 // What equals the page's own defaults is left out. A link may come from anyone, so
 // every value is checked against what the page itself could have set.
-import { DEFAULT_PERIOD, periodFor } from "./bars.js";
+import { DEFAULT_PERIOD, isIsoDay, periodFor } from "./bars.js";
 import { INDICATORS, MAX_RULES, OPERATORS } from "./indicators.js";
 import { templateById } from "./templates.js";
 
@@ -17,7 +17,7 @@ const templateStrategy = (id) => ({ ...NO_RULES, ...NO_RISK, ...templateById(id)
 
 /** What the page opens with. */
 export const ADDRESS_DEFAULTS = () => ({
-  ticker: null, mode: "backtest", from: null, interval: "D", period: DEFAULT_PERIOD.D, template: FIRST_TEMPLATE,
+  ticker: null, mode: "backtest", from: null, interval: "D", period: DEFAULT_PERIOD.D, range: null, template: FIRST_TEMPLATE,
   strategy: templateStrategy(FIRST_TEMPLATE), account: { ...DEFAULT_ACCOUNT }, indicators: [...DEFAULT_INDICATORS],
   misread: false,
 });
@@ -113,9 +113,17 @@ function accountIn(query) {
   return account;
 }
 
+/** The dates of a test in place of its period: both, one before the other, or none. */
+function rangeIn(query) {
+  const from = query.get("from"), to = query.get("to");
+  return isIsoDay(from) && isIsoDay(to) && from < to ? { from, to } : null;
+}
+const CAME = "chart";
+
 /**
- * The page's settings from location.search: { ticker, mode: "backtest" | "sim", from,
- * interval, period, template (null for rules of one's own), strategy, account, indicators }.
+ * The page's settings from location.search: { ticker, mode: "backtest" | "sim", from (the chart
+ * the reader came from: `from=chart`, or `src=chart` beside dates), interval, period, range (own
+ * dates, `from` and `to`; they win over `per`, and wrong ones leave the usual period), template (null for rules of one's own), strategy, account, indicators }.
  * `account.dividendTaxPct` is undefined where the link does not name it: the site's
  * setting applies then; null is a tax left empty on purpose. `misread`: the address names
  * a strategy or rules that are not known; with nothing of them read, the first template is there.
@@ -124,10 +132,11 @@ export function readAddress(search) {
   const query = new URLSearchParams(search);
   const ticker = (query.get("t") || "").toUpperCase();
   const interval = Object.hasOwn(DEFAULT_PERIOD, query.get("iv") || "") ? query.get("iv") : "D";
+  const range = rangeIn(query), dated = query.has("to") || (query.has("from") && query.get("from") !== CAME);
   return {
     ticker: /^[A-Z0-9_.-]{1,20}$/.test(ticker) ? ticker : null,
-    mode: query.get("mode") === "sim" ? "sim" : "backtest", from: query.get("from") === "chart" ? "chart" : null,
-    interval, period: periodFor(interval, query.get("per")), ...strategyIn(query), account: accountIn(query),
+    mode: query.get("mode") === "sim" ? "sim" : "backtest", from: [query.get("from"), query.get("src")].includes(CAME) ? CAME : null,
+    interval, period: periodFor(interval, dated ? null : query.get("per")), range, ...strategyIn(query), account: accountIn(query),
     indicators: query.has("ind") ? SHOWN.filter((id) => query.get("ind").split(",").includes(id)) : [...DEFAULT_INDICATORS],
   };
 }
@@ -166,7 +175,8 @@ export function writeAddress(state) {
   if (state.ticker) query.append("t", state.ticker);
   strategyOut(query, state);
   if (state.interval !== "D") query.append("iv", state.interval);
-  if (state.period !== DEFAULT_PERIOD[state.interval]) query.append("per", state.period);
+  if (state.range) { query.append("from", state.range.from); query.append("to", state.range.to); }
+  else if (state.period !== DEFAULT_PERIOD[state.interval]) query.append("per", state.period);
   for (const [key, [name]] of Object.entries(RISK_KEYS)) if (state.strategy[name]) query.append(key, state.strategy[name]);
   for (const [key, [name]] of Object.entries(ACCOUNT_KEYS)) {
     const value = state.account[name];
@@ -174,7 +184,7 @@ export function writeAddress(state) {
   }
   for (const [key, name] of Object.entries(SWITCHES)) if (!state.account[name]) query.append(key, "0");
   if (!same(state.indicators, DEFAULT_INDICATORS)) query.append("ind", state.indicators.join(","));
-  if (state.from) query.append("from", state.from);
+  if (state.from) query.append(state.range ? "src" : "from", state.from);
   const text = query.toString().replaceAll("%2C", ",");
   return text && `?${text}`;
 }

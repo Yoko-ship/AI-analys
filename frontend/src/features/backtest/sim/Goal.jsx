@@ -37,8 +37,8 @@ export const Goal = React.forwardRef(function Goal({ landed }, ref) {
   return (
     <button type="button" ref={ref} className={`sim-goal ${pct >= 100 ? "is-reached" : ""}`} data-testid="sim-goal" data-value={landed.value} title={words.goal.change} onClick={openGoal}
       aria-label={words.goal.label(money(landed.value, lang), goalText((landed.value / target) * 100, lang))}>
-      <span className="sim-ring"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" /><circle className="is-done" cx="24" cy="24" r="20" pathLength="100" style={{ strokeDashoffset: 100 - Math.max(0, Math.min(100, pct)) }} /></svg><b>{text}</b></span>
-      <span className="sim-goal-text"><small>{words.goal.earned}</small><b className={tone}>{money(whole, lang)}</b><small>{words.goal.target(`${amount(target, lang, 2)} ${words.ticket.units.sum}`)}</small></span>
+      <b className={tone}>{text}</b><span className="sim-goal-bar" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} /></span>
+      <small>{money(whole, lang)} · {words.goal.target(`${amount(target, lang, 2)} ${words.ticket.units.sum}`)}</small>
     </button>
   );
 });

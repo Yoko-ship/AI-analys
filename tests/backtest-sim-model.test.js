@@ -85,10 +85,13 @@ test("lines of the average price and of orders, arrows of trades, and the RSI pa
   sim = place(sim, { side: "sell", type: "rsi", above: true, rsi: 80, unit: "pct", amount: 100 });
   const build = (ticket) => simSpec({ sim, calendar: calendarOf(gameOf(sim), ru, "ru"), ticket: orderOf(ticket, 110), copy: ru, lang: "ru" }).spec;
   const spec = build(NEW_TICKET), [candles] = spec.series;
-  assert.deepEqual(candles.lines.map(({ title }) => title), ["средняя", "стоп-лосс", "тейк-профит"]);
+  assert.deepEqual(candles.lines.map(({ title }) => title), ["Средняя цена", "стоп-лосс", "тейк-профит"]);
   assert.ok(candles.lines.every(({ axisLabelVisible }) => axisLabelVisible));
-  assert.notEqual(candles.lines[1].color, candles.lines[2].color);
-  assert.deepEqual(candles.markers.map(({ shape, text }) => [shape, plain(text)]), [["arrowUp", ""], ["arrowUp", "+50"], ["arrowDown", "½ +10%"]]);
+  // The colour is the side's: both of these sell.
+  assert.equal(candles.lines[1].color, candles.lines[2].color);
+  assert.notEqual(candles.lines[0].color, candles.lines[1].color);
+  assert.deepEqual(candles.markers.map(({ shape, text }) => [shape, plain(text)]), [["arrowUp", "купил"], ["arrowUp", "+50"], ["arrowDown", "½ +10%"]]);
+  assert.notEqual(candles.markers[0].color, candles.markers[2].color);
   assert.equal(spec.panes.length, 1);
   assert.deepEqual(spec.series.at(-1).lines.map(({ price }) => price), [80]);
   sim = { ...sim, orders: [] };
@@ -164,7 +167,7 @@ test("an order filled over several days has an arrow for each and one text for a
   const sell = (n, on, quantity, pnl) => ({ n, day: on, side: "sell", quantity, price: 110, fee: 0, pnl, pnlPct: 10, part: true, order: 3 });
   const trades = [buy(1, 1, 100, 1), buy(2, 2, 30, 1), buy(3, 3, 20, 2), sell(4, 5, 60, 600), { ...sell(5, 6, 40, 0), price: 100, pnlPct: 0 }];
   const game = gameOf({ ...sim, bars, trades }), { spec } = simSpec({ sim: game.sim, calendar: calendarOf(game, ru, "ru"), ticket: orderOf(NEW_TICKET, 100), copy: ru, lang: "ru" });
-  assert.deepEqual(spec.series[0].markers.map(({ text }) => plain(text)), ["", "", "+20", "", "½ +6%"]);
+  assert.deepEqual(spec.series[0].markers.map(({ text }) => plain(text)), ["", "купил", "+20", "", "½ +6%"]);
 });
 
 test("a plaque goes in an arc over both ends, whole until half way, small and gone at the end", () => {
@@ -207,7 +210,8 @@ test("trades without an order, dividends and those of an older game stay on thei
 test("the button says what was asked for; only an order in shares promises their number", () => {
   const { ticket } = ru.sim;
   assert.equal(ticket.send("buy", ticket.size.pct.buy("100")), "Купить на 100% денег");
-  assert.equal(ticket.about("324", true), "Это около 324 шт. Точное число зависит от цены открытия");
+  assert.equal(ticket.say.spend("32 400 сум", "324", "100"), "Спишется 32 400 сум, около 324 шт по 100.");
+  assert.equal(ticket.say.spendExact("32 400 сум", "324", "100"), "Спишется 32 400 сум за 324 шт по 100.");
   assert.equal(ticket.send("sell", ticket.size.pct.sell("100")), "Продать всю позицию");
   assert.equal(SIM_COPY.uz.sim.ticket.send("sell", SIM_COPY.uz.sim.ticket.size.pct.sell("50")), "Pozitsiyaning 50% ini sotish");
   assert.doesNotMatch(ru.sim.sent.market("buy", ticket.size.pct.buy("50")), /шт/);

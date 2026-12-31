@@ -6,7 +6,7 @@ import { optimize } from "./optimize.js";
 
 const TASKS = {
   monteCarlo: ({ equity, ...options }) => monteCarlo(equity, options),
-  optimize: ({ intraday, interval, period, ...input }) => optimize({ ...input, set: input.set || barsFor(input.history, intraday, interval, period) }),
+  optimize: ({ intraday, interval, period, range = null, ...input }) => optimize({ ...input, set: input.set || barsFor(input.history, intraday, interval, period, { range }) }),
   compareStrategies, compareSecurities, compareIndustries,
 };
 

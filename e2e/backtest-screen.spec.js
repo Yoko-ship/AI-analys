@@ -2,25 +2,24 @@ import { textContrast } from "./helpers/contrast.js";
 import { expect, test } from "@playwright/test";
 import { historyOf, walk, weekdays } from "../tests/backtest-history.js";
 import { selectLanguage } from "./language-control.js";
-import { backtestApi, openBacktest, plain } from "./helpers/backtest-api.js";
+import { backtestApi, openBacktest, openSettings as openSection, openStrategies, pickTemplate, plain } from "./helpers/backtest-api.js";
 
 const section = (page, id) => page.locator(`[data-section="${id}"]`);
-const openSection = async (page, id) => { const button = section(page, id).locator("h2 button"); if (await button.getAttribute("aria-expanded") === "false") await button.click(); };
 const verdict = async (page) => plain(await page.getByTestId("bt-verdict").innerText());
 
 test("a first visit opens the most liquid security and a link gives the same result again", async ({ page, context }) => {
   await backtestApi(page);
   await openBacktest(page, "");
   await expect(page).toHaveURL(/\/backtest\?t=HMKB&s=sma$/);
-  await expect(section(page, "strategy").locator("h2 button")).toHaveAttribute("aria-expanded", "true");
-  await page.locator('[data-template="trsi"]').click();
+  await expect(page.getByTestId("bt-strategy")).toHaveText("Пересечение SMA 20 / 50");
+  await pickTemplate(page, "trsi");
+  await expect(page.locator(".bt-popover"), "a choice closes the list").toHaveCount(0);
   await openSection(page, "risk");
   await page.getByTestId("bt-stop").fill("8");
   await openSection(page, "account");
   await page.getByTestId("bt-feePct").fill("0,5");
-  await page.getByTestId("bt-time").click();
-  await page.locator('[data-testid=bt-periods] [data-value="3y"]').click();
   await page.keyboard.press("Escape");
+  await page.locator('[data-testid=bt-periods] [data-value="3y"]').click();
   await page.getByTestId("bt-indicators").click();
   await page.locator('[data-indicator="macd"]').click();
   await expect(page).toHaveURL(/s=trsi.*per=3y.*sl=8.*fee=0\.5.*ind=vol,macd/);
@@ -29,6 +28,7 @@ test("a first visit opens the most liquid security and a link gives the same res
   await backtestApi(other);
   await openBacktest(other, new URL(page.url()).search);
   expect(await verdict(other)).toBe(said);
+  await openSection(other, "risk");
   await expect(section(other, "risk").locator("h2 span")).toHaveText("стоп 8%");
   await expect(section(other, "account").locator("h2 span")).toHaveText(/комиссия 0,5%/);
 });
@@ -36,19 +36,24 @@ test("a first visit opens the most liquid security and a link gives the same res
 test("the specification's own example of an address is understood", async ({ page }) => {
   await backtestApi(page);
   await openBacktest(page, "?t=URTS&s=sma&f=10&sl=8&per=3y");
+  await openSection(page, "rules");
   await expect(section(page, "rules").locator("h2 span")).toHaveText("SMA(10) пересекает вверх SMA(50)");
-  await expect(section(page, "security").locator("h2 span")).toHaveText("URTS · O‘zRTXB");
-  await expect(page.getByTestId("bt-time")).toContainText("D · 3Г");
+  await expect(page.getByTestId("bt-picked")).toContainText("URTS");
+  await expect(page.getByTestId("bt-picked")).toContainText("O‘zRTXB");
+  await expect(page.getByTestId("bt-time")).toHaveText("D");
+  await expect(page.locator('[data-testid=bt-periods] [aria-pressed="true"]')).toHaveText("3Г");
+  await openStrategies(page);
   await expect(page.getByTestId("bt-shared")).toContainText("Сохранить себе");
   await page.reload();
   await page.getByTestId("bt-verdict").waitFor();
+  await openStrategies(page);
   await expect(page.getByTestId("bt-shared"), "a reload is not a link from somebody").toHaveCount(0);
 });
 
 test("one section is open at a time and its heading says what is set inside", async ({ page }) => {
   await backtestApi(page);
   await openBacktest(page);
-  for (const id of ["security", "rules", "risk", "account"]) {
+  for (const id of ["risk", "account", "rules", "account"]) {
     await openSection(page, id);
     await expect(page.locator(".bt-section.is-open")).toHaveCount(1);
   }
@@ -96,6 +101,8 @@ test("the search finds an industry and a ticker, by the keyboard and from anywhe
   await expect(page).toHaveURL(/t=SQBN/);
   await expect(page.getByTestId("bt-picked")).toContainText("SQBN");
   await expect(search).toHaveValue("");
+  await expect(page.locator(".bt-search-list"), "a choice closes the list").toBeHidden();
+  await page.keyboard.press("/");
   await expect(page.locator(".bt-options-head").first()).toHaveText("Недавние");
   await expect(page.locator(".bt-option").first()).toContainText("SQBN");
   await search.fill("зззз");
@@ -113,7 +120,7 @@ test("rules are phrases edited in place, joined by «и» or «или», up to f
   await expect(page.getByTestId("bt-rule-buy-1").locator(".bt-rule-line")).toContainText("RSI(14) пересекает вниз 40");
   await buy.getByRole("button", { name: /^и\./ }).click();
   await expect(buy.getByRole("button", { name: /^или\./ })).toBeVisible();
-  await expect(section(page, "strategy").locator("h2 span")).toHaveText("Свои правила");
+  await expect(page.getByTestId("bt-strategy")).toHaveText("Свои правила");
   await page.getByTestId("bt-rule-buy-1").locator(".bt-rule-line").click();
   await page.getByTestId("bt-rule-sell-0").locator(".bt-rule-line").click();
   await expect(page.locator(".bt-rule.is-open"), "one rule is open at a time").toHaveCount(1);
@@ -122,7 +129,7 @@ test("rules are phrases edited in place, joined by «и» or «или», up to f
   await page.getByRole("button", { name: "Текстом" }).click();
   await expect(page.getByTestId("bt-rules-text")).toContainText("Покупка, когда");
   await page.getByTestId("bt-clear-rules").click();
-  await expect(page.getByTestId("bt-verdict")).toContainText("не было ни одного сигнала");
+  await expect(page.getByTestId("bt-verdict")).toContainText("За этот период не было ни одной сделки. Возьмите период длиннее или смягчите правила в настройках.");
   await expect(page.getByTestId("bt-clear-rules")).toHaveCount(0);
   await page.getByTestId("bt-toast").getByRole("button", { name: "Вернуть" }).click();
   await expect(buy.locator(".bt-rule")).toHaveCount(4);
@@ -133,6 +140,7 @@ test("an interval offers only its own periods and says which", async ({ page }) 
   await openBacktest(page, "?t=HMKB&s=bh&per=3y");
   await page.getByTestId("bt-time").click();
   await page.locator('[data-testid=bt-intervals] [data-value="H"]').click();
+  await page.keyboard.press("Escape");
   await expect(page.locator('[data-testid=bt-periods] [aria-pressed="true"]')).toHaveText("1М");
   const far = page.locator('[data-testid=bt-periods] [data-value="3y"]');
   await expect(far).toHaveAttribute("aria-disabled", "true");
@@ -141,8 +149,6 @@ test("an interval offers only its own periods and says which", async ({ page }) 
   await expect(page.getByTestId("bt-toast")).toContainText("Для интервала 1ч доступно");
   await expect(page.getByTestId("bt-minutes")).toContainText("минутные данные — с");
   await expect(page.getByTestId("bt-range")).toContainText(/, 1[0-6]:00/);
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".bt-popover")).toHaveCount(0);
   await page.getByRole("tab", { name: "Сделки" }).click();
   await expect(page.getByTestId("bt-trades").locator("tbody tr").first()).toContainText(/\d\d:\d\d/);
 });
@@ -168,9 +174,12 @@ test("indicators of the rules stay on, with the levels of the rules", async ({ p
   await expect(page.locator(".bt-event-badge.is-report")).toHaveCount(0);
 });
 
+// The first days of the three years shown.
+const edge = ["2024-01-04"];
+
 test("badges open cards; close ones are one with a number", async ({ page }) => {
   await backtestApi(page);
-  await openBacktest(page, "?t=URTS&per=3y");
+  await openBacktest(page, "?t=URTS&per=max");
   await page.locator(".bt-event-badge.is-report").first().hover();
   await expect(page.locator(".bt-event-card")).toContainText("Отчёт НСБУ");
   await page.mouse.move(5, 5);
@@ -182,27 +191,41 @@ test("badges open cards; close ones are one with a number", async ({ page }) => 
   await expect(page.locator(".bt-event-card")).toHaveCount(0);
 });
 
-test("«Сбросить масштаб» is there only once the scale is changed", async ({ page }) => {
+for (const [name, search] of [["with volume under the price", "?t=HMKB&per=3y"], ["with the price alone", "?t=HMKB&per=3y&ind=reports,dividends"]]) {
+  test(`the chart's logo does not stand on a badge (${name})`, async ({ page }) => {
+    await backtestApi(page, { histories: { HMKB: { reports: edge.map((date) => ({ date, period: "2024Q1", income: 1, income_kind: "revenue", net_income: 1, income_yoy: 1, net_income_yoy: 1 })) } } });
+    await openBacktest(page, search);
+    const logo = await page.locator(".bt-chart-card #tv-attr-logo").boundingBox();
+    const near = page.locator(".bt-event-badge").first();
+    await expect(near).toBeVisible();
+    const badge = await near.boundingBox();
+    expect(badge.x, "the badge is over the logo's corner").toBeLessThan(logo.x + logo.width);
+    expect(badge.y + badge.height <= logo.y || badge.y >= logo.y + logo.height, JSON.stringify({ badge, logo })).toBe(true);
+  });
+}
+
+test("«Весь тест» works only once the scale is changed", async ({ page }) => {
   await backtestApi(page);
   await openBacktest(page, "?t=HMKB&per=3y");
-  const reset = page.getByRole("button", { name: "Сбросить масштаб" });
+  const reset = page.getByTestId("bt-whole");
   await page.waitForTimeout(500);
-  await expect(reset).toHaveCount(0);
-  await page.getByTestId("bt-chart").hover({ position: { x: 300, y: 120 } });
-  await page.mouse.move(700, 500, { steps: 4 });         // the wheel is the page's until the mouse moves over the chart
+  await expect(reset).toBeDisabled();
+  await page.getByTestId("bt-chart").hover({ position: { x: 300, y: 80 } });
+  const over = await page.getByTestId("bt-chart").boundingBox();
+  await page.mouse.move(over.x + 500, over.y + 110, { steps: 4 });         // the wheel is the page's until the mouse moves over the chart
   await page.mouse.wheel(0, -500);
   await reset.click();
-  await expect(reset).toHaveCount(0);
+  await expect(reset).toBeDisabled();
   for (const width of [1000, 1400]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(500);
-    await expect(reset, "a window of another size is not a zoom").toHaveCount(0);
+    await expect(reset, "a window of another size is not a zoom").toBeDisabled();
   }
   await page.getByTestId("bt-draw").click();
   await page.waitForTimeout(400);
   await page.getByTestId("bt-draw").click();
   await page.waitForTimeout(400);
-  await expect(reset).toHaveCount(0);
+  await expect(reset).toBeDisabled();
   await expect(page.locator(".bt-chart-card #tv-attr-logo")).toBeVisible();
 });
 
@@ -319,15 +342,14 @@ test("the simulation has its own mode in the address", async ({ page }) => {
 test("names come in the reader's language and change with it, the settings staying", async ({ page }) => {
   const { calls } = await backtestApi(page, { language: "ru" });
   await openBacktest(page, "?t=HMKB&s=rsi");
-  await expect(page.locator(".bt-chart-card")).toContainText("Hamkorbank · Банки");
+  await expect(page.getByTestId("bt-picked")).toContainText("Hamkorbank · Банки");
   await selectLanguage(page, "uz");
   await expect(page).toHaveURL(/\/uz\/backtest\?t=HMKB&s=rsi/);
-  await expect(page.locator(".bt-chart-card")).toContainText("Hamkorbank · Banklar");
+  await expect(page.getByTestId("bt-picked")).toContainText("Hamkorbank · Banklar");
   expect(calls).toContain("GET /api/backtest/history/HMKB?lang=uz");
-  await page.locator('[data-section="security"] h2 button').click();
   await page.getByTestId("bt-search").fill("banklar");
   await expect(page.locator(".bt-option")).toHaveCount(2);
-  await page.getByRole("tab").nth(3).click();
+  await page.getByRole("tab").nth(4).click();
   await page.locator(".bt-report [data-value=sectors]").click();
   await expect(page.getByTestId("bt-compare-table")).toContainText("Banklar");
   await expect(page.locator(".bt-page")).not.toContainText(/[А-Яа-яЁё]/);
@@ -366,19 +388,20 @@ test("a link that cannot be read says so until the strategy is changed", async (
   await backtestApi(page);
   await openBacktest(page, "?t=HMKB&s=nosuch");
   await expect(page.getByTestId("bt-misread")).toContainText("Не всё в ссылке удалось прочитать");
+  await openSection(page, "rules");
   await expect(section(page, "rules").locator("h2 span")).toHaveText("SMA(20) пересекает вверх SMA(50)");
-  await page.locator('[data-template="macd"]').click();
+  await pickTemplate(page, "macd");
   await expect(page.getByTestId("bt-misread")).toHaveCount(0);
   await openBacktest(page, "?t=HMKB&s=macd");
   await expect(page.getByTestId("bt-misread")).toHaveCount(0);
 });
 
-test("the line under the title is about the mode that is open", async ({ page }) => {
+test("the line under the screen is about the mode that is open", async ({ page }) => {
   await backtestApi(page);
   await openBacktest(page, "?t=HMKB");
-  const lead = page.locator(".bt-head p");
+  const lead = page.locator(".bt-lead");
   await expect(lead).toContainText("Проверьте стратегию");
-  await page.locator(".bt-head").getByText("Симуляция", { exact: true }).click();
+  await page.locator(".bt-security-nav").getByText("Симуляция", { exact: true }).click();
   await expect(lead).toHaveText("Торгуйте на прошлых днях бумаги: будущее закрыто, день открывается за днём.");
 });
 
@@ -416,7 +439,6 @@ test("what cannot be used is marked with what can, and the last good number goes
 test("a security is found by its Russian name, and its official one is written short", async ({ page }) => {
   await backtestApi(page, { never: true });
   await openBacktest(page);
-  await openSection(page, "security");
   await page.getByTestId("bt-search").fill("хамкор");
   await expect(page.locator(".bt-option").first()).toHaveAttribute("data-ticker", "HMKB");
   await page.getByTestId("bt-search").fill("nevr");

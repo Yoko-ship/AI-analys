@@ -20,20 +20,20 @@ const without = (ineligible) => ({ stats: null, buyHoldPct: null, difference: nu
 
 /** What stands beside a security: turnover a day and traded days (§4а), RSI(14) and distance to SMA(200) at the last candle. */
 export function measuresOf(history, set, settings) {
-  const whole = { ...set, offset: 0, bars: set.full };
+  const whole = { ...set, offset: 0, full: set.all, bars: set.all };
   const last = (operand) => series(whole, operand).at(-1) ?? null;
   const { turnover, share, level } = levelAt(history, null, settings);
   const average = last(of("sma", { n: 200 }));
-  return { turnover, sharePct: share, level, rsi: last(of("rsi")), trendPct: average ? (set.full.at(-1).close / average - 1) * 100 : null };
+  return { turnover, sharePct: share, level, rsi: last(of("rsi")), trendPct: average ? (set.all.at(-1).close / average - 1) * 100 : null };
 }
 
 const UNSAVED = copy("Ваши правила (не сохранены)", "Sizning qoidalaringiz (saqlanmagan)", "Your rules (not saved)");
 const same = (name) => copy(name, name, name);
 
 /** Every template, the saved strategies (`own`: [{ id, name, strategy }]) and unsaved rules (`current`) on one security. */
-export function compareStrategies({ history, intraday, interval, period, strategy, own = [], current = null, account, settings }) {
-  const set = barsFor(history, intraday, interval, period);
-  const measures = set.full.length ? measuresOf(history, set, settings) : null;
+export function compareStrategies({ history, intraday, interval, period, range = null, strategy, own = [], current = null, account, settings }) {
+  const set = barsFor(history, intraday, interval, period, { range });
+  const measures = set.all.length ? measuresOf(history, set, settings) : null;
   const ineligible = eligibility({ history, set, settings });
   const risk = riskOf(strategy);
   const contenders = [
@@ -57,9 +57,9 @@ export function compareStrategies({ history, intraday, interval, period, strateg
 const latestOf = (items) => items.map(({ history }) => history.as_of || history.market_days?.at(-1) || lastDayOf(history)).sort().at(-1);
 
 /** One security over the common period: its runs, or why it has none. */
-function trial({ history, intraday }, { interval, period, settings }, until) {
-  const set = barsFor(history, intraday, interval, period, { until });
-  return { history, set, ineligible: eligibility({ history, set, settings }), measures: set.full.length ? measuresOf(history, set, settings) : null };
+function trial({ history, intraday }, { interval, period, range = null, settings }, until) {
+  const set = barsFor(history, intraday, interval, period, { until, range });
+  return { history, set, ineligible: eligibility({ history, set, settings }), measures: set.all.length ? measuresOf(history, set, settings) : null };
 }
 
 const runBoth = ({ history, set }, { strategy, settings }, account) => {

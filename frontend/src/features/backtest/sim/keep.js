@@ -6,7 +6,7 @@ const VERSION = 1;
 /** `pick`: the share chosen, or null for one by lot, which alone is kept secret. */
 export const DEFAULTS = { start: "3y", pick: null, pauseOnEvents: true, goalPct: 25, pace: 1 };
 export const STARTS = ["3y", "2y", "1y", "random"];
-export const GOAL = { min: 1, max: 500 };
+export const GOAL = { min: 1, max: 1000 };
 
 const numbers = (item, keys) => keys.every((key) => Number.isFinite(item?.[key]));
 export const isDay = (day) => numbers(day, ["open", "high", "low", "close", "volume"]) && day.close > 0;

@@ -5,6 +5,7 @@ import { Icon } from "../ui/Icon.jsx";
 import { percent } from "../model/format.js";
 import { LONGEST_NAME, named } from "../data/savedStrategies.js";
 import { sameStrategy } from "../model/strategy.js";
+import { useLayers } from "../ui/Layers.jsx";
 
 export const phraseOf = (strategy, copy, lang) => (strategy.hold ? copy.strategy.hold
   : [strategy.buy.length ? `${copy.strategy.buy} ${rulesText(strategy.buy, strategy.buyMode, lang)}` : null,
@@ -36,11 +37,11 @@ function Renaming({ entry, onDone }) {
 
 /** The reader's own strategies, above the ready ones: they are needed more often. */
 export function MyStrategies() {
-  const { state, act, copy, lang, strategies, toast, onSignIn } = useBacktest();
+  const { state, act, copy, lang, strategies, toast, onSignIn } = useBacktest(), { hide } = useLayers();
   const [renaming, setRenaming] = React.useState(null);
   const { list } = strategies;
   const failed = () => toast(copy.mine.failed);
-  const load = (entry) => { act({ type: "load", saved: entry }); toast(copy.mine.loaded(entry.name)); };
+  const load = (entry) => { act({ type: "load", saved: entry }); hide(); toast(copy.mine.loaded(entry.name)); };
   const remove = (entries, text) => {
     const removed = entries.map((entry) => ({ entry, index: list.indexOf(entry) }));
     const loaded = state.loaded;

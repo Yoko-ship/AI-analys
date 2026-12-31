@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { backtestApi } from './helpers/backtest-api.js';
 
 // The Android app (github.com/Yoko-ship/uzstock-mobile) runs this build inside
 // Capacitor. Here Capacitor is stood in for by window.Capacitor, and every
@@ -306,12 +307,20 @@ test('with guest access turned off the app opens on the login screen', async ({ 
   expect(errors).toEqual([]);
 });
 
-test('the backtest keeps its line above the app\'s own tabs', async ({ page }) => {
-  await openApp(page, { path: '/backtest' });
-  const tabs = await page.locator('nav.app-tabbar').boundingBox();
-  await expect(page.getByTestId('bt-phone-bar')).toBeVisible();
-  const bar = await page.getByTestId('bt-phone-bar').boundingBox();
-  expect(bar.y + bar.height).toBeLessThanOrEqual(tabs.y + 1);
+test('the backtest pins nothing over the app\'s own tabs, and its last line can be read above them', async ({ page }) => {
+  await openApp(page);
+  await backtestApi(page, { member: true });
+  await page.goto('/backtest');
+  await page.getByTestId('bt-verdict').waitFor();
+  const tabs = await page.locator('nav.app-tabbar').boundingBox(), end = page.locator('.bt-page');
+  await expect(page.locator('.bt-tabs')).toBeAttached();
+  const pinned = await page.evaluate(() => [...document.querySelectorAll('.bt-page *')].filter((one) => getComputedStyle(one).position === 'fixed' && one.checkVisibility()).map((one) => one.className));
+  expect(pinned).toEqual([]);
+  await expect.poll(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const box = await end.boundingBox();
+    return box.y + box.height;
+  }).toBeLessThanOrEqual(tabs.y + 1);
 });
 
 test('a signed-in app opens on the board, talks to uzstock.uz and navigates by tabs', async ({ page }) => {

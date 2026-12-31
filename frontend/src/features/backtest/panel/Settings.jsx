@@ -2,18 +2,13 @@ import React from "react";
 import { useBacktest } from "../Context.jsx";
 import { Fold } from "../ui/Choice.jsx";
 import { Icon } from "../ui/Icon.jsx";
-import { Sheet } from "../ui/Sheet.jsx";
-import { useLayers } from "../ui/Layers.jsx";
+import { Popup, useLayers } from "../ui/Layers.jsx";
 import { Account, accountSummary } from "./Account.jsx";
 import { Risk, riskSummary } from "./Risk.jsx";
 import { Rules, rulesSummary } from "./Rules.jsx";
-import { Security, securitySummary } from "./Security.jsx";
-import { Strategy } from "./Strategy.jsx";
 import { SaveForm } from "./Save.jsx";
 
 export const SECTIONS = [
-  { id: "security", icon: "building-2", Body: Security, summary: ({ state, security }) => securitySummary(state, security) },
-  { id: "strategy", icon: "route", Body: Strategy, summary: ({ name }) => name },
   { id: "rules", icon: "list-checks", Body: Rules, summary: ({ state, copy, lang }) => rulesSummary(state, copy, lang) },
   { id: "risk", icon: "shield", Body: Risk, summary: ({ state, copy, lang }) => riskSummary(state, copy, lang) },
   { id: "account", icon: "wallet", Body: Account, summary: ({ state, copy, lang }) => accountSummary(state, copy, lang) },
@@ -46,11 +41,13 @@ function Foot() {
   );
 }
 
-/** The settings: beside the chart on a computer, in a sheet on a phone. One section is open at a time. */
-export function Panel() {
+/** The rules, the exits by risk and the account, one of them open at a time: a window under its button, a sheet on a phone. What is set counts at once. */
+export function Settings() {
   const { copy, section, setSection } = useBacktest();
-  const { phone, open, hide } = useLayers();
-  const sections = SECTIONS.map((one) => <Section key={one.id} section={one} open={section === one.id} onToggle={() => setSection(section === one.id ? null : one.id)} />);
-  if (phone) return <Sheet open={open === "settings"} name="settings" title={copy.settings} closeLabel={copy.close} onClose={hide} footer={<Foot />}>{sections}</Sheet>;
-  return <aside className="bt-panel" aria-label={copy.settings}><div className="bt-panel-scroll">{sections}</div><Foot /></aside>;
+  return (
+    <Popup name="settings" title={copy.settings} closeLabel={copy.close} className="bt-wide-popup is-settings" footer={<Foot />}
+      button={<button className="bt-tool" data-testid="bt-configure" data-tour="settings"><Icon name="settings-2" size={17} /><span>{copy.settings}</span><Icon name="chevron-down" size={14} /></button>}>
+      {SECTIONS.map((one) => <Section key={one.id} section={one} open={section === one.id} onToggle={() => setSection(section === one.id ? null : one.id)} />)}
+    </Popup>
+  );
 }

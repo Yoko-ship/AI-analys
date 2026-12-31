@@ -38,9 +38,10 @@ function whenThere(selector, isWanted) {
 }
 
 function bringIntoView(target) {
-  const inside = target.closest(".bt-sheet-body");
+  const inside = target.closest(".bt-sheet-body, .bt-popover-body, .bt-tabpanel");
   const behavior = still() ? "auto" : "smooth";
-  if (inside) { inside.scrollTo({ top: inside.scrollTop + target.getBoundingClientRect().top - inside.getBoundingClientRect().top - 8, behavior }); return; }
+  // A panel that is as long as its text scrolls with the page.
+  if (inside && (inside.matches(".bt-sheet-body") || inside.scrollHeight > inside.clientHeight + 1)) { inside.scrollTo({ top: inside.scrollTop + target.getBoundingClientRect().top - inside.getBoundingClientRect().top - 8, behavior }); return; }
   if (target.closest(".bt-sheet")) return;
   const { top, bottom, height } = (target.closest(".bt-popover") || target).getBoundingClientRect();
   if (top >= HEADER && bottom <= innerHeight - 40) return;

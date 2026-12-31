@@ -76,6 +76,9 @@ Pure ES modules, no DOM, no React, tested with `node --test`.
 - `montecarlo.js`, `optimize.js`, `compare.js`; `worker.js` for what takes over 100 ms.
   `parameters(strategy, interval)`: no two texts alike, and the longest holding in what the interval counts.
 - `simulation.js`: the order book and accounting of §6д, one `step(state, bar)` at a time.
+- `simulation.js` also gives `courseOf(state)` → `{values, maxFallPct}`, the account day by day.
+- Own dates of a test: `from=YYYY-MM-DD&to=YYYY-MM-DD` in the address, `{from, to}` in place of the period in
+  `barsFor`, the comparison and the optimization; at least 5 trading days, inside the security's history.
 - `address.js`: `readAddress(search)`, `writeAddress(state)` for §2 and §6в. `misread: true` when the address
   names a strategy or rules that are not known; with none of them read, the first template is there.
 
@@ -89,6 +92,14 @@ Pure ES modules, no DOM, no React, tested with `node --test`.
   phone menu, server-side page route and title. `sim/` is built on `cb-engine` once the engine is done:
   `<Simulation address onAddress settings onRetrySettings securities lang signedIn apiFetch />`, outside
   `BacktestProvider`. `onAddress({played, account})` takes changes: `played` is the share of the game on the screen, null while it is hidden; `address.asked` (`{ticker, link}`) is a share brought from outside, asked about before a game on another one is replaced; `onRetrySettings` is there when the settings failed.
+- The page is a terminal, one under another: the security row (`panel/SecurityRow.jsx`: the share, the search, the
+  mode, in the same place in both modes), the top row, the chart, the row of the period (backtest) or of the order
+  (simulation), the divider, the tabs. From 1360×960 all of it is seen without scrolling; up to 900 px it is one
+  column, without the divider and with nothing pinned to the bottom. One window is open at a time (`ui/Layers.jsx`).
+- The tabs of the backtest: overview, figures, trades, reliability, comparison; of the simulation: account, orders,
+  trades (`ui/Tabs.jsx`). The divider's height is kept in `localStorage["uz_backtest_report_height"]` and `uz_backtest_sim_height`.
+- The simulation's conditions take effect by their button: at once before the first order, with a new game after it.
+  Another share in the middle of a game is asked about over the chart; the game put away can be brought back for 7 s.
 - The simulation keeps its game in `localStorage["uz_backtest_sim"]` and its choices in `uz_backtest_sim_prefs`;
   a share the reader picked is never hidden, only a random one is, so there is no such choice to keep;
   its drawings are its own and go with a new game.

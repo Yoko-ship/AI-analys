@@ -7,9 +7,9 @@ import { fieldProblem, numberText, parseNumber } from "./numberText.js";
  * What cannot be used stays as typed, marked, with what can beside it, and the last good
  * number goes on counting. With `onWrong(wrong)` nothing goes on: the one who asks decides.
  */
-export function NumberField({ value, onChange, onWrong = null, min, max, whole = false, optional = false, grouped = false, lang, placeholder, suffix, className = "", "aria-describedby": described, ...rest }) {
+export function NumberField({ value, onChange, onWrong = null, named = null, min, max, whole = false, optional = false, grouped = false, lang, placeholder, suffix, className = "", "aria-describedby": described, ...rest }) {
   const [text, setText] = React.useState(null), [left, setLeft] = React.useState(false);
-  const note = `${React.useId()}-wrong`, rules = { min, max, whole, optional, value, lang, kept: !onWrong };
+  const note = `${React.useId()}-wrong`, rules = { min, max, whole, optional, value, lang, kept: !onWrong, name: named };
   const problem = text === null ? null : fieldProblem(text, rules, left);
   const change = (event) => {
     const typed = event.target.value, number = parseNumber(typed);

@@ -1,5 +1,5 @@
 import React from "react";
-import { GOALS, applyParameter, parameters } from "../../../lib/backtest/optimize.js";
+import { GOALS, applyParameters, parameters } from "../../../lib/backtest/optimize.js";
 import { useBacktest } from "../Context.jsx";
 import { useBackground } from "../data/useBackground.js";
 import { percent, plain } from "../model/format.js";
@@ -41,19 +41,19 @@ export function Optimization() {
   const [applied, setApplied] = React.useState(null);
   const middle = applied?.strategy === strategy ? applied.middle : strategy;
   const [picked, setPicked] = React.useState({ x: null, y: null, goal: "netPct" });
-  const options = React.useMemo(() => (strategy.hold ? [] : parameters(strategy, interval)).map(({ id, text }) => ({ id, text: text[lang] })), [strategy, interval, lang]);
+  const options = React.useMemo(() => (strategy.hold ? [] : parameters(strategy, interval, middle)).map(({ id, text, value }) => ({ id, value, text: text[lang] })), [strategy, interval, middle, lang]);
   const known = (id) => options.some((option) => option.id === id);
   const x = known(picked.x) ? picked.x : options[0]?.id, y = known(picked.y) && picked.y !== x ? picked.y : options.find(({ id }) => id !== x)?.id;
   const { goal } = picked;
   const input = React.useMemo(() => (x && y ? { x, y, goal, set, history, strategy: middle, account, settings } : null), [x, y, goal, set, history, middle, account, settings]);
   const { result: grid, busy, failed } = useBackground("optimize", input);
   if (!x || !y) return <p className="bt-empty">{copy.opt.few}</p>;
-  const valueOf = (id) => parameters(strategy).find((one) => one.id === id)?.value;
+  const valueOf = (id) => options.find((option) => option.id === id)?.value;
   const textOf = (id) => options.find((option) => option.id === id)?.text || "";
   // The other axis gives way: the same parameter twice is no grid.
   const choose = (axis, other) => (id) => { setApplied(null); setPicked({ ...picked, x, y, [axis]: id, ...(id === (axis === "x" ? y : x) ? { [other]: axis === "x" ? x : y } : null) }); };
   const apply = (cell) => {
-    const next = applyParameter(applyParameter(strategy, grid.x, cell.x), grid.y, cell.y);
+    const next = applyParameters(strategy, { [grid.x]: cell.x, [grid.y]: cell.y }, middle);
     setApplied({ strategy: next, middle });
     act({ type: "strategy", strategy: next });
     toast(copy.opt.applied);

@@ -9,7 +9,7 @@ import { createSession } from "./session.js";
 
 /** What the reader draws here is kept apart from the share's own drawings: those may show later days. */
 export const DRAWINGS = "SIMULATION";
-const ACCOUNT = ["capital", "feePct", "minFee", "slippagePct", "liquidity", "participationPct", "dividendTaxPct"];
+export const ACCOUNT = ["capital", "feePct", "minFee", "slippagePct", "liquidity", "participationPct", "dividendTaxPct"];
 export const accountChanges = (from, to) => Object.fromEntries(ACCOUNT.filter((key) => (from[key] ?? null) !== (to[key] ?? null)).map((key) => [key, to[key] ?? null]));
 
 const query = (values) => new URLSearchParams(Object.entries(values).filter(([, value]) => value != null)).toString();
@@ -20,11 +20,11 @@ const askOf = (lang) => ({
 const browserStorage = () => { try { return window.localStorage; } catch { return null; } };
 
 /**
- * The game of this page: { state, session, restart(), start(pick), choose(pick), asking, stay(), later }.
+ * The game of this page: { state, session, restart(), start(pick), renew(conditions), choose(pick), asking, stay() }.
  * `pick` is a ticker, or null for a share by lot. A game left before goes on from its day; without
  * one a new one starts as soon as the settings are known. `asking`: { pick, arrived } while the
  * reader has to say whether another share takes the place of the one played; `arrived` with it
- * from outside. `later`: something is set that the game being played does not have.
+ * from outside. `renew(conditions)` starts the same share anew with another account or beginning.
  */
 export function useGame({ address, onAddress, settings, lang }) {
   const speech = React.useRef(lang), page = React.useRef(null);
@@ -36,25 +36,37 @@ export function useGame({ address, onAddress, settings, lang }) {
   const [asking, setAsking] = React.useState(null);
   const { game, prefs } = state;
 
-  const start = React.useCallback((pick) => {
+  const start = React.useCallback((pick, terms = null) => {
     const { address: now, settings: rules } = page.current;
     if (!rules) return undefined;
     setAsking(null);
-    const { start: from } = session.get().prefs;
+    const { start: from } = terms || session.get().prefs, account = accountOf(now, rules);
     refused.current = JSON.stringify([pick, from]);
-    return session.begin({ ticker: pick, hidden: !pick, start: from, account: accountOf(now, rules), settings: rules });
+    return session.begin({ ticker: pick, hidden: !pick, start: from, account: terms ? { ...account, ...Object.fromEntries(ACCOUNT.map((key) => [key, terms[key]])) } : account, settings: rules });
   }, [session]);
   const restart = React.useCallback(() => {
     const { game: now, prefs: { pick } } = session.get();
     return start(now ? playedOf(now) : pick);
   }, [session, start]);
+  /** Resolves to what puts the old game back with its conditions, or to null when nothing was put away. */
+  const renew = React.useCallback(async (terms) => {
+    const { address: now, onAddress: tell, settings: rules } = page.current, { game: old, prefs: { start: from } } = session.get();
+    const account = accountChanges(accountOf(now, rules), terms), before = Object.fromEntries(Object.keys(account).map((key) => [key, now.account[key]]));
+    const put = (values, day) => { tell({ account: values }); session.prefer({ start: day }); };
+    put(account, terms.start);
+    // Nothing ordered in it yet: the game takes the conditions as they are set.
+    if (isUntouched(old.sim)) return null;
+    const left = await start(playedOf(old), terms);
+    if (session.get().game.id === old.id) put(before, from);
+    return left ? () => { session.back(); put(before, from); } : null;
+  }, [session, start]);
   const choose = React.useCallback((pick, arrived = false) => {
     const { game: now } = session.get();
     if (!now) session.prefer({ pick });
-    else if (pick === playedOf(now)) setAsking(null);
-    // Nothing is lost with a game nothing has been ordered in.
-    else if (isUntouched(now.sim)) start(pick);
-    else setAsking({ pick, arrived: arrived && !now.sim.over });
+    else if (pick && pick === playedOf(now)) setAsking(null);
+    // Nothing is lost with a game nothing has been ordered in, or with one played to its end.
+    else if (isUntouched(now.sim) || now.sim.over) start(pick);
+    else { session.pause(); setAsking({ pick, arrived }); }
   }, [session, start]);
   const stay = React.useCallback(() => setAsking(null), []);
 
@@ -98,5 +110,5 @@ export function useGame({ address, onAddress, settings, lang }) {
   const otherAccount = Boolean(game && account && Object.keys(accountChanges(game.sim.account, account)).length);
   React.useEffect(() => { if (fresh && otherAccount) session.refit(account); }, [session, fresh, otherAccount, account]);
   React.useEffect(() => { if (fresh && other) restart(); }, [fresh, other, restart, setup, prefs.start]);
-  return { state, session, restart, start, choose, asking, stay, later: !fresh && (other || otherAccount) };
+  return { state, session, restart, start, renew, choose, asking, stay };
 }

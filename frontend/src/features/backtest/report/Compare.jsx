@@ -46,16 +46,16 @@ function Measures({ measures: { turnover, rsi, trendPct } }) {
 
 /** What the worker is to compare; null while something of it is missing. */
 function useQuestion(mode, histories) {
-  const { state: { strategy, template, interval, period }, history, minutes, account, settings, strategies: { list } } = useBacktest();
+  const { state: { strategy, template, interval, period, range }, history, minutes, account, settings, strategies: { list } } = useBacktest();
   const intraday = minutes.intraday;
   return React.useMemo(() => {
     if (!settings) return null;
-    const common = { interval, period, strategy, account, settings };
+    const common = { interval, period, range, strategy, account, settings };
     if (mode !== "strategies") return histories.items?.length ? { ...common, items: histories.items } : null;
     if (!history || (minutes.needed && !intraday)) return null;
     const saved = list.some((one) => sameStrategy(one.strategy, strategy));
     return { ...common, history, intraday, own: list.map(({ id, name, strategy: own }) => ({ id, name, strategy: own })), current: template || saved ? null : strategy };
-  }, [mode, histories.items, history, intraday, minutes.needed, list, strategy, template, interval, period, account, settings]);
+  }, [mode, histories.items, history, intraday, minutes.needed, list, strategy, template, interval, period, range, account, settings]);
 }
 
 export function Compare() {
@@ -105,7 +105,7 @@ export function Compare() {
                   {best && <span>{copy.compare.best} <b>{best.title}</b> <b className={tone(best.net)}>{percent(best.net, lang)}</b></span>}
                   <span>{copy.compare.press[mode]}</span></p>
                 {histories.missing > 0 && mode !== "strategies" && <div className="bt-inline-note">{copy.compare.partly(histories.missing)} <button type="button" className="bt-link is-accent" onClick={histories.retry}>{copy.retry}</button></div>}
-                <Curves rows={rows} best={best} isCurrent={isCurrent} viewKey={`${mode}|${state.interval}|${state.period}|${mode === "strategies" ? state.ticker : ""}`} />
+                <Curves rows={rows} best={best} isCurrent={isCurrent} viewKey={`${mode}|${state.interval}|${state.period}|${JSON.stringify(state.range)}|${mode === "strategies" ? state.ticker : ""}`} />
                 <CompareTable mode={mode} rows={sorted} best={best} isCurrent={isCurrent} sort={sort} onSort={setSort} onPress={press} opened={opened} onOpen={open} labels={labels} />
               </div>
             )}

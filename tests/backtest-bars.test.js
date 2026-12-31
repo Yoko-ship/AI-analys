@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ALLOWED, DEFAULT_PERIOD, barsFor, barsPerYear, periodFor } from "../frontend/src/lib/backtest/bars.js";
+import { ALLOWED, DEFAULT_PERIOD, barsFor, barsPerYear, daysWithin, isoOf, periodFor, startOf } from "../frontend/src/lib/backtest/bars.js";
 import { historyOf, walk, weekdays } from "./backtest-history.js";
 
 const day = (time) => new Date(time * 1000).toISOString().slice(0, 10);
@@ -71,4 +71,19 @@ test("§8.15: minute bars are the exchange's, with a flat candle where nobody tr
 
 test("§5а: a year is 250 days, 52 weeks, 12 months, or the session's own number of minute candles", () => {
   assert.deepEqual(["D", "W", "M", "H", "m30", "m1"].map(barsPerYear), [250, 52, 12, 1500, 3000, 90000]);
+});
+
+test("own dates: whole candles within them, the next one traded and the one before; the rest is kept for the chart", () => {
+  const history = historyOf(walk(400, 3), { days: weekdays(400, "2025-01-01") });
+  // A Saturday to a Sunday.
+  const set = barsFor(history, null, "D", "1y", { range: { from: "2025-03-01", to: "2025-06-01" } });
+  assert.deepEqual([isoOf(set.bars[0].time), isoOf(set.bars.at(-1).time)], ["2025-03-03", "2025-05-30"]);
+  assert.equal(set.all.length, 400);
+  assert.equal(isoOf(set.full.at(-1).time), "2025-05-30", "nothing later is known to the test");
+  assert.equal(set.offset, set.full.length - set.bars.length);
+  assert.equal(daysWithin(history, set, { from: "2025-03-01", to: "2025-03-07" }), 5);
+  const weeks = barsFor(history, null, "W", "1y", { range: { from: "2025-03-05", to: "2025-06-04" } });
+  assert.ok(isoOf(startOf(weeks.bars[0])) >= "2025-03-05" && isoOf(weeks.bars.at(-1).time) <= "2025-06-04");
+  assert.equal(barsFor(history, null, "D", "1y", { range: { from: "2020-01-01", to: "2020-06-01" } }).bars.length, 0);
+  assert.equal(barsFor(history, null, "D", "1y", { range: { from: "2025-03-03", to: "2099-01-01" } }).bars.at(-1).time, set.all.at(-1).time, "past the end of the history: to its last day");
 });

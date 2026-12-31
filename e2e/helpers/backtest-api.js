@@ -1,5 +1,6 @@
 // The backtest's endpoints with made-up, repeatable data (docs/chart-backtest/contract.md):
 // a share that trades every day, a thin one, one after a split, a halted one, one with no data.
+import { expect } from "@playwright/test";
 import { SETTINGS, historyOf, walk, weekdays } from "../../tests/backtest-history.js";
 import { every, minuteTrades, page as minutesPage } from "../intraday-feed.js";
 import { MEMBER } from "../member.js";
@@ -91,6 +92,25 @@ export async function backtestApi(page, { member = false, theme = "light", langu
 }
 
 export const plain = (text) => text.replace(/[\u00a0\u202f]/g, " ").trim();
+/** The settings open at one of their sections. */
+export async function openSettings(page, id) {
+  const button = page.locator(`[data-section="${id}"] h2 button`);
+  // On a phone another sheet stands over the button.
+  if (await page.getByTestId("bt-configure").getAttribute("aria-expanded") === "false" && await page.locator(".bt-sheet").count()) { await page.keyboard.press("Escape"); await expect(page.locator(".bt-sheet")).toHaveCount(0); }
+  if (await page.getByTestId("bt-configure").getAttribute("aria-expanded") === "false") await page.getByTestId("bt-configure").click();
+  await button.waitFor();
+  if (await button.getAttribute("aria-expanded") === "false") await button.click();
+}
+/** The list of strategies under its button. */
+export async function openStrategies(page) {
+  if (await page.getByTestId("bt-strategy").getAttribute("aria-expanded") === "false") await page.getByTestId("bt-strategy").click();
+  await page.locator("[data-tour=strategies]").waitFor();
+}
+/** A ready strategy taken from the list, which closes by itself. */
+export async function pickTemplate(page, id) {
+  await openStrategies(page);
+  await page.locator(`[data-template="${id}"]`).click();
+}
 /** The page with its first result on it. */
 export async function openBacktest(page, search = "?t=HMKB", path = "/backtest") {
   await page.goto(`${path}${search}`);

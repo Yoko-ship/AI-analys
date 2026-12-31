@@ -4,7 +4,7 @@ import { barsFor } from "../frontend/src/lib/backtest/bars.js";
 import { compareIndustries, compareSecurities, compareStrategies } from "../frontend/src/lib/backtest/compare.js";
 import { runBacktest } from "../frontend/src/lib/backtest/engine.js";
 import { monteCarlo } from "../frontend/src/lib/backtest/montecarlo.js";
-import { GOALS, applyParameter, optimize, parameters, rangeFor } from "../frontend/src/lib/backtest/optimize.js";
+import { GOALS, applyParameters, optimize, parameters, rangeFor } from "../frontend/src/lib/backtest/optimize.js";
 import { statistics } from "../frontend/src/lib/backtest/stats.js";
 import { TEMPLATES, templateById } from "../frontend/src/lib/backtest/templates.js";
 import { runTask } from "../frontend/src/lib/backtest/tasks.js";
@@ -67,7 +67,7 @@ const optimizing = (strategy, extra = {}) => {
 test("§6а: the parameters of the rules and of the risk can be searched, each around its value", () => {
   const { strategy } = optimizing(templateById("trsi").strategy);
   const found = parameters(strategy);
-  assert.deepEqual(found.map(({ id }) => id), ["buy.0.right.n", "buy.1.left.n", "buy.1.right.value", "sell.0.left.n", "sell.0.right.value", "stop", "take", "maxHold", "partGain", "partPct"]);
+  assert.deepEqual(found.map(({ id }) => id), ["buy.0.right.n", "buy.1.left.n", "buy.1.right.value", "sell.0.right.value", "stop", "take", "maxHold", "partGain", "partPct"]);
   assert.equal(found[0].text.ru, "Покупка: SMA — период");
   assert.equal(found[2].text.ru, "Покупка: RSI(14) пересекает вниз … (число)");
   for (const parameter of found) {
@@ -75,8 +75,45 @@ test("§6а: the parameters of the rules and of the risk can be searched, each a
     assert.ok(range.length <= 8 && range.length > 1 && range.includes(parameter.value), parameter.id);
     assert.deepEqual(range, [...new Set(range)].sort((a, b) => a - b));
   }
-  assert.equal(applyParameter(strategy, "buy.1.right.value", 35).buy[1].right.value, 35);
+  assert.equal(applyParameters(strategy, { "buy.1.right.value": 35 }).buy[1].right.value, 35);
   assert.equal(strategy.buy[1].right.value, 40);
+});
+
+const RISK_IDS = ["stop", "take", "maxHold", "partGain", "partPct"];
+const searched = (strategy) => parameters({ ...strategy, ...RISK }).filter(({ risk }) => !risk).map(({ text, value }) => [text.ru, value]);
+
+test("a setting repeated in several conditions is one parameter and changes in all of them", () => {
+  const macd = { ...templateById("macd").strategy, ...RISK };
+  assert.deepEqual(searched(macd), [["MACD — быстрая", 12], ["MACD — медленная", 26], ["MACD — сигнальная", 9]]);
+  assert.deepEqual(parameters(macd).slice(3).map(({ id }) => id), RISK_IDS);
+  const [fast, slow, signal] = parameters(macd).map(({ id }) => id);
+  const next = applyParameters(macd, { [fast]: 8, [slow]: 30, [signal]: 5 });
+  for (const { left, right } of [next.buy[0], next.sell[0]]) assert.deepEqual([left.params, right.params], [{ f: 8, s: 30 }, { f: 8, s: 30, g: 5 }]);
+  assert.deepEqual(macd.buy[0].left.params, { f: 12, s: 26 }, "the strategy given is not changed");
+
+  assert.deepEqual(searched(templateById("sma").strategy), [["SMA — период (20)", 20], ["SMA — период (50)", 50]]);
+  assert.deepEqual(searched(templateById("bb").strategy), [["Боллинджер — период", 20], ["Покупка: Боллинджер — ширина", 2]]);
+  assert.deepEqual(searched(templateById("rsi").strategy).map(([, value]) => value), [14, 30, 70], "the two levels are two settings");
+});
+
+test("what is different on purpose is searched apart", () => {
+  const above = (n) => ({ left: { id: "close" }, op: "xa", right: { id: "sma", params: { n } } });
+  assert.deepEqual(searched({ buy: [above(20)], sell: [above(50)] }), [["Покупка: SMA — период", 20], ["Продажа: SMA — период", 50]]);
+  assert.deepEqual(searched(templateById("vbo").strategy).map(([text]) => text), ["Покупка: Макс — период", "Покупка: Ср. объём — период", "Продажа: SMA — период"], "equal numbers of different indicators");
+});
+
+test("two lines that meet at one value on the way are not taken for one setting", () => {
+  const sma = { ...templateById("sma").strategy, ...RISK };
+  const lengths = ({ buy, sell }) => [buy, sell].map(([{ left, right }]) => [left.params.n, right.params.n]);
+  assert.deepEqual(lengths(applyParameters(sma, { "buy.0.left.n": 50, "buy.0.right.n": 60 })), [[50, 60], [50, 60]]);
+  // A cell applied can make them equal; the grid it was in still moves each by itself.
+  const equal = applyParameters(sma, { "buy.0.left.n": 50 });
+  assert.deepEqual(parameters(equal, "D", sma).slice(0, 2).map(({ id, value }) => [id, value]), [["buy.0.left.n", 50], ["buy.0.right.n", 50]]);
+  assert.deepEqual(lengths(applyParameters(equal, { "buy.0.left.n": 10, "buy.0.right.n": 40 }, sma)), [[10, 40], [10, 40]]);
+  assert.deepEqual(lengths(applyParameters(equal, { "buy.0.right.n": 70 })), [[50, 70], [50, 70]], "the two sides of a condition are never one setting");
+  const apart = { buy: [{ left: { id: "close", params: {} }, op: "xa", right: { id: "sma", params: { n: 20 } } }], sell: [{ left: { id: "close", params: {} }, op: "xb", right: { id: "sma", params: { n: 50 } } }] };
+  const met = applyParameters(apart, { "buy.0.right.n": 50 });
+  assert.deepEqual(applyParameters(met, { "buy.0.right.n": 30, "sell.0.right.n": 60 }, apart), applyParameters(apart, { "buy.0.right.n": 30, "sell.0.right.n": 60 }));
 });
 
 test("the longest holding says what the interval counts: candles within a day, days otherwise", () => {
@@ -91,7 +128,8 @@ test("no two parameters have the same text, in any language", () => {
   const level = (value) => ({ left: { id: "rsi", params: { n: 14 } }, op: "xb", right: { id: "num", value } });
   const texts = (strategy, lang = "ru") => parameters({ buy: [], sell: [], ...strategy }).map(({ text }) => text[lang]);
   assert.deepEqual(texts({ buy: [cross(20, 50)] }).slice(0, 2), ["Покупка: SMA — период (20)", "Покупка: SMA — период (50)"]);
-  assert.deepEqual(texts({ buy: [cross(20, 50), cross(20, 100)] }).slice(0, 4), ["Покупка: SMA — период (20, условие 1)", "Покупка: SMA — период (50)", "Покупка: SMA — период (20, условие 2)", "Покупка: SMA — период (100)"]);
+  assert.deepEqual(texts({ buy: [cross(20, 50), cross(20, 100)] }).slice(0, 3), ["Покупка: SMA — период (20)", "Покупка: SMA — период (50)", "Покупка: SMA — период (100)"], "the same average in two conditions is one");
+  assert.deepEqual(texts({ buy: [level(30), level(30)] }).slice(1, 3), ["Покупка: RSI(14) пересекает вниз … (число) (30, условие 1)", "Покупка: RSI(14) пересекает вниз … (число) (30, условие 2)"]);
   const hard = [...TEMPLATES.map(({ strategy }) => strategy), { buy: [cross(20, 20), cross(20, 20), level(30), level(30)], sell: [cross(20, 20), level(70), level(80)] }];
   for (const strategy of hard) for (const lang of ["ru", "uz", "en"]) assert.equal(new Set(texts(strategy, lang)).size, texts(strategy, lang).length, `${lang} ${texts(strategy, lang)}`);
 });
@@ -101,7 +139,8 @@ test("§6а: every cell of the grid is the backtest with its two values", () => 
   const grid = optimize({ ...input, x: "buy.0.left.n", y: "stop", goal: "netPct" });
   assert.equal(grid.cells.length, grid.xs.length * grid.ys.length);
   for (const cell of [grid.cells[0], grid.cells.at(-1), grid.best]) {
-    const strategy = applyParameter(applyParameter(input.strategy, "buy.0.left.n", cell.x), "stop", cell.y);
+    const strategy = applyParameters(input.strategy, { "buy.0.left.n": cell.x, stop: cell.y });
+    assert.deepEqual([strategy.buy[0].left.params.n, strategy.sell[0].left.params.n], [cell.x, cell.x]);
     const stats = statistics(runBacktest({ ...input, strategy }), { capital: ACCOUNT.capital, interval: "D" });
     assert.deepEqual([cell.netPct, cell.maxDrawdownPct, cell.trades], [stats.netPct, stats.maxDrawdownPct, stats.trades]);
   }

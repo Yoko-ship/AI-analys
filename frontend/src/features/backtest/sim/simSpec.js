@@ -20,17 +20,17 @@ export const hasLine = ({ type, price }) => price > 0 && type !== "market";
 function priceLines({ quantity, average, orders }, words) {
   const make = (price, color, title) => ({ price, color, title, lineStyle: 2, axisLabelVisible: true });
   return [
-    ...(quantity ? [make(average, COLORS.average, words.average)] : []),
-    ...orders.filter(hasLine).map(({ price, type, reason }) => make(price, type === "stop" ? COLORS.down : COLORS.up,
-      reason === "take" ? words.take : reason === "stop" ? words.stopLoss : type === "stop" ? words.stop : words.limit)),
+    ...(quantity ? [make(average, COLORS.average, words.averagePrice)] : []),
+    ...orders.filter(hasLine).map(({ side, price, type, reason }) => make(price, side === "buy" ? COLORS.up : COLORS.down,
+      reason === "take" ? words.take : reason === "stop" ? words.stopLoss : (side === "buy" ? words.buyLine : words.sellLine)[type])),
   ];
 }
 
 /**
- * A purchase under its candle, with the quantity when it adds; a sale over it with the result,
+ * A purchase under its candle, in green, with the quantity when it adds; a sale over it, in red, with the result,
  * «½» for a part. The days one order took have an arrow each and, at the last, one text for all.
  */
-function markers({ trades, start }, times, first, lang) {
+function markers({ trades, start }, times, first, words, lang) {
   const parts = new Map(), orderOf = ({ order, n }) => order ?? `trade ${n}`;
   let held = 0;
   const own = trades.filter(({ side }) => side !== "dividend");
@@ -41,8 +41,8 @@ function markers({ trades, start }, times, first, lang) {
   }
   return own.map((trade) => {
     const { quantity, pnl, cost, added, last } = parts.get(orderOf(trade)), time = times[start + trade.day - first], ended = last === trade;
-    return trade.side === "buy" ? { time, position: "belowBar", shape: "arrowUp", color: UP, text: added && ended ? `+${plain(quantity, lang, 0)}` : "" }
-      : { time, position: "aboveBar", shape: "arrowDown", color: pnl > 0 ? UP : DOWN, text: ended ? `${trade.part ? "½ " : ""}${percent((pnl / cost) * 100, lang)}` : "" };
+    return trade.side === "buy" ? { time, position: "belowBar", shape: "arrowUp", color: UP, text: !ended ? "" : added ? `+${plain(quantity, lang, 0)}` : words.bought }
+      : { time, position: "aboveBar", shape: "arrowDown", color: DOWN, text: ended ? `${trade.part ? "½ " : ""}${percent((pnl / cost) * 100, lang)}` : "" };
   });
 }
 
@@ -67,7 +67,7 @@ export function simSpec({ sim, calendar, ticket, copy, lang }) {
   };
   const withRsi = ticket.type === "rsi" || sim.orders.some(({ type }) => type === "rsi");
   const series = [
-    { key: "price", kind: "candle", data: bars.map(({ open, high, low, close }, i) => ({ time: times[i], open, high, low, close })), markers: markers(sim, times, first, lang), spreadLabels: true, lines,
+    { key: "price", kind: "candle", data: bars.map(({ open, high, low, close }, i) => ({ time: times[i], open, high, low, close })), markers: markers(sim, times, first, copy.sim.chart, lang), spreadLabels: true, lines,
       options: { upColor: UP, downColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, borderVisible: false, priceFormat: format, priceLineVisible: false, autoscaleInfoProvider } },
     line("sma", times, sma(closes, 50).slice(first), COLORS.sma, { options: { priceFormat: format } }),
     ...(withRsi ? [line("rsi", times, rsi(closes, 14).slice(first), COLORS.rsi, { pane: 1, lines: rsiLevels(sim.orders, ticket),

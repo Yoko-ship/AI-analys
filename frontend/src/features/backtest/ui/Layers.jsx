@@ -20,7 +20,7 @@ export function LayersProvider({ children }) {
 export const useLayers = () => React.useContext(Layers);
 
 /** A button with what it opens: a popover under it on a computer, a sheet on a phone. */
-export function Popup({ name, title, closeLabel, button, align = "left", className = "", children }) {
+export function Popup({ name, title, closeLabel, button, align = "left", className = "", footer = null, children }) {
   const { phone, open, hide, toggle } = useLayers();
   const isOpen = open === name;
   const root = React.useRef(null);
@@ -30,13 +30,13 @@ export function Popup({ name, title, closeLabel, button, align = "left", classNa
   return (
     <div className={`bt-popup ${className}`} ref={root} data-popup={name}>
       {trigger}
-      {phone ? <Sheet open={isOpen} name={name} title={title} closeLabel={closeLabel} onClose={hide}>{children}</Sheet>
-        : <Popover id={id} root={root} open={isOpen} title={title} align={align} onClose={hide}>{children}</Popover>}
+      {phone ? <Sheet open={isOpen} name={name} title={title} closeLabel={closeLabel} onClose={hide} footer={footer}>{children}</Sheet>
+        : <Popover id={id} root={root} open={isOpen} title={title} align={align} onClose={hide} footer={footer}>{children}</Popover>}
     </div>
   );
 }
 
-function Popover({ id, root, open, title, align, onClose, children }) {
+function Popover({ id, root, open, title, align, onClose, footer, children }) {
   const { mounted, shown } = useLeaving(open, POPOVER_MS);
   const box = React.useRef(null);
   const close = React.useRef(onClose);
@@ -55,7 +55,7 @@ function Popover({ id, root, open, title, align, onClose, children }) {
   return (
     <div id={id} ref={box} className={`bt-popover is-${align} ${shown ? "is-shown" : ""}`} role="dialog" aria-label={title}>
       <div className="bt-popover-title">{title}</div>
-      {children}
+      {footer ? <><div className="bt-popover-body">{children}</div>{footer}</> : children}
     </div>
   );
 }

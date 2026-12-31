@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { backtestApi, openBacktest } from "./helpers/backtest-api.js";
+import { backtestApi, openBacktest, openSettings, openStrategies, pickTemplate } from "./helpers/backtest-api.js";
 
 const sheet = (page) => page.locator(".bt-sheet");
 const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -10,8 +10,7 @@ for (const width of [320, 360, 390, 768, 1280]) {
     await backtestApi(page);
     await openBacktest(page, "?t=UZMK&s=trsi&sl=8&tp=20&pp=50&pg=10&per=3y");
     expect(await sideways(page)).toBeLessThanOrEqual(0);
-    await page.getByRole("button", { name: "Все показатели" }).click();
-    for (const name of ["Сделки", "Надёжность", "Сравнение"]) {
+    for (const name of ["Показатели", "Сделки", "Надёжность", "Сравнение"]) {
       await page.getByRole("tab", { name }).click();
       await page.waitForTimeout(250);
       expect(await sideways(page), name).toBeLessThanOrEqual(0);
@@ -20,9 +19,15 @@ for (const width of [320, 360, 390, 768, 1280]) {
     await page.waitForTimeout(450);
     expect(await sideways(page), "свечи и период").toBeLessThanOrEqual(0);
     await page.keyboard.press("Escape");
-    if (width < 900) await page.getByTestId("bt-configure").click();
-    for (const id of ["security", "rules", "risk", "account"]) {
-      await page.locator(`[data-section="${id}"] h2 button`).click();
+    await openStrategies(page);
+    await page.waitForTimeout(450);
+    expect(await sideways(page), "strategies").toBeLessThanOrEqual(0);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("bt-search").click();
+    expect(await sideways(page), "search").toBeLessThanOrEqual(0);
+    await page.keyboard.press("Escape");
+    for (const id of ["rules", "risk", "account"]) {
+      await openSettings(page, id);
       await page.waitForTimeout(380);
       expect(await sideways(page), id).toBeLessThanOrEqual(0);
       expect(await page.locator(`[data-section="${id}"]`).evaluate((node) => [...node.querySelectorAll("*")].filter((one) => one.getClientRects().length && !one.closest(".bt-sr") && one.getBoundingClientRect().right > node.getBoundingClientRect().right + 1).map((one) => one.className))).toEqual([]);
@@ -33,17 +38,21 @@ for (const width of [320, 360, 390, 768, 1280]) {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
 
-  test("the line at the bottom shows the result, the sheet the settings with the result as it changes", async ({ page }) => {
+  test("two buttons over the chart open the strategies and the settings, with the result as it changes", async ({ page }) => {
     await backtestApi(page);
     await openBacktest(page, "?t=HMKB&per=3y");
-    const bar = page.getByTestId("bt-phone-bar");
-    await expect(bar).toContainText("HMKB");
-    await expect(sheet(page)).toHaveCount(0);
-    await bar.getByRole("button", { name: "Настроить" }).click();
+    await expect(page.locator(".bt-phone-bar"), "nothing is pinned to the bottom").toHaveCount(0);
+    const order = await page.evaluate(() => [".bt-security-search", "[data-testid=bt-against]", "[data-testid=bt-strategy]", "[data-testid=bt-chart]", "[data-testid=bt-period]", ".bt-tabs"].map((selector) => document.querySelector(selector).getBoundingClientRect().top));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    await expect(page.getByTestId("bt-divider")).toHaveCount(0);
+    await expect(page.getByTestId("bt-expand")).toHaveCount(0);
+    await pickTemplate(page, "rsi");
+    await expect(sheet(page), "a choice closes the list").toHaveCount(0);
+    await openSettings(page, "risk");
     const result = page.getByTestId("bt-show-result");
     await expect(result).toContainText("Результат");
     const before = await result.innerText();
-    await page.locator('[data-template="rsi"]').click();
+    await page.getByTestId("bt-stop").fill("3");
     await expect(result).not.toHaveText(before);
     await result.click();
     await expect(sheet(page)).toHaveCount(0);
@@ -91,13 +100,16 @@ test.describe("on a phone", () => {
     await backtestApi(page);
     await openBacktest(page, "?t=HMKB&s=trsi");
     const small = (root) => page.locator(root).evaluate((node) => [...node.querySelectorAll("button, select, input:not([type=checkbox])")].filter((one) => one.checkVisibility({ visibilityProperty: true }) && !one.closest(".bt-events, .cdt"))
-      .map((one) => ({ box: one.getBoundingClientRect(), least: one.matches(".bt-mini") ? 35.5 : 43.5, name: `${one.className} ${one.innerText || one.getAttribute("aria-label")}` }))
-      .filter(({ box, least }) => box.height < least).map(({ name, box }) => `${name}: ${box.height}`));
+      .map((one) => ({ box: one.getBoundingClientRect(), name: `${one.className} ${one.innerText || one.getAttribute("aria-label")}` }))
+      .filter(({ box }) => box.height < 43.5).map(({ name, box }) => `${name}: ${box.height}`));
     expect(await small(".bt-page")).toEqual([]);
-    await page.getByTestId("bt-configure").click();
+    await openStrategies(page);
     await page.waitForTimeout(450);
-    for (const id of ["security", "strategy", "rules", "risk", "account"]) {
-      if (await page.locator(`[data-section="${id}"] h2 button`).getAttribute("aria-expanded") === "false") await page.locator(`[data-section="${id}"] h2 button`).click();
+    expect(await small(".bt-sheet"), "strategies").toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(sheet(page)).toHaveCount(0);
+    for (const id of ["rules", "risk", "account"]) {
+      await openSettings(page, id);
       await page.waitForTimeout(350);
       expect(await small(".bt-sheet"), id).toEqual([]);
     }

@@ -59,7 +59,7 @@ export function CompareTable({ mode, rows, best, isCurrent, sort, onSort, onPres
   const head = (id) => <Head key={id} id={id} label={id === "name" ? say.head.name[mode] : say.head[id]} sort={sort} onSort={onSort} />;
   const about = (row) => {
     if (mode === "securities") return [row.halted ? copy.search.halted : null, labels.get(row.id)].filter(Boolean).join(" · ");
-    if (mode === "sectors") return `${say.members(row.count || row.members.length)}${row.best ? ` · ${say.bestMember(`${row.best.ticker} ${percent(row.best.netPct, lang, 0)}`)}` : ""}`;
+    if (mode === "sectors") return `${say.members(row.shares || row.members.length)}${row.best ? ` · ${say.bestMember(`${row.best.ticker} ${percent(row.best.netPct, lang, 0)}`)}` : ""}`;
     return row.kind === "current" ? say.ownNote : row.kind === "own" ? say.mine : "";
   };
   return (

@@ -27,9 +27,15 @@ export function placeLabels(labels, { height, line = LINE, arrows = [] }) {
   return placed;
 }
 
-/** Draws the text of `markers`; their arrows are the library's. `data` is the series' own candles. */
+const PAD = 5;
+
+/**
+ * Draws the text of `markers`; their arrows are the library's. `data` is the series' own candles.
+ * `outlined`: each in a frame of its colour over `surface`; with more than `most` of them in view none is drawn.
+ */
 export class MarkerLabelsPrimitive {
-  constructor(markers, data) {
+  constructor(markers, data, { outlined = false, most = Infinity, surface = null } = {}) {
+    this._look = { outlined, most, surface };
     const bars = new Map(data.map((bar) => [bar.time, bar])), stacked = new Map();
     this._marks = markers.flatMap(({ time, text, color, position }) => {
       const up = position !== "belowBar", key = `${time} ${up}`, below = stacked.get(key) || 0, bar = bars.get(time);
@@ -49,28 +55,39 @@ export class MarkerLabelsPrimitive {
     if (!this._chart || !this._marks.length) return;
     const scale = this._chart.timeScale(), { barSpacing } = scale.options(), { fontSize, fontFamily } = this._chart.options().layout;
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+      const { outlined, most, surface } = this._look, line = outlined ? LINE + 4 : LINE;
       ctx.save();
       ctx.font = `${fontSize}px ${fontFamily}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       const tall = arrowHeight(barSpacing), step = tall + arrowMargin(barSpacing), labels = [], arrows = [];
       for (const mark of this._marks) {
-        const x = scale.timeToCoordinate(mark.time), edge = this._series.priceToCoordinate(mark.price), width = mark.text ? ctx.measureText(mark.text).width + GAP : tall;
+        const x = scale.timeToCoordinate(mark.time), edge = this._series.priceToCoordinate(mark.price), width = mark.text ? ctx.measureText(mark.text).width + (outlined ? 2 * PAD + 2 : GAP) : tall;
         if (x == null || edge == null || x < -width / 2 || x > mediaSize.width + width / 2) continue;
-        const from = (distance) => mark.up ? edge - distance : edge + distance, home = from((mark.below + 1) * step + LINE / 2);
+        const from = (distance) => mark.up ? edge - distance : edge + distance, home = from((mark.below + 1) * step + line / 2);
         arrows.push({ x, y: from((mark.below + 1) * step - tall / 2), width: tall, height: tall });
         if (mark.text) labels.push({ ...mark, x, y: home, home, width });
       }
-      for (const { x, y, home, text, color } of placeLabels(labels, { height: mediaSize.height, arrows })) {
+      if (labels.length > most) labels.length = 0;
+      // A framed one is drawn whole: at the edge of the plot it stands a little aside.
+      if (outlined) for (const label of labels) label.x = Math.max(label.width / 2, Math.min(mediaSize.width - label.width / 2, label.x));
+      for (const { x, y, home, width, text, color } of placeLabels(labels, { height: mediaSize.height, arrows, line })) {
         ctx.fillStyle = ctx.strokeStyle = color;
         // A thread to its arrow from one that has been moved.
-        if (Math.abs(y - home) > LINE) {
+        if (Math.abs(y - home) > line) {
           ctx.globalAlpha = 0.35;
           ctx.beginPath();
-          ctx.moveTo(x, y + (y < home ? LINE / 2 : -LINE / 2));
+          ctx.moveTo(x, y + (y < home ? line / 2 : -line / 2));
           ctx.lineTo(x, home);
           ctx.stroke();
           ctx.globalAlpha = 1;
+        }
+        if (outlined) {
+          ctx.beginPath();
+          ctx.roundRect(x - width / 2 + 1, y - LINE / 2 - 1, width - 2, LINE + 2, 4);
+          if (surface) { ctx.fillStyle = surface; ctx.fill(); }
+          ctx.stroke();
+          ctx.fillStyle = color;
         }
         ctx.fillText(text, x, y);
       }

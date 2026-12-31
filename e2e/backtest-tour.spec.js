@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { backtestApi, openBacktest } from "./helpers/backtest-api.js";
+import { backtestApi, openBacktest, openSettings } from "./helpers/backtest-api.js";
 
 const STEPS = ["security", "strategy", "rules", "risk", "save", "chart", "time", "indicators", "draw", "verdict", "tabs", "mode"];
 const boxes = (page) => page.evaluate(() => {
@@ -36,7 +36,7 @@ for (const [width, height] of [[1280, 800], [360, 740]]) {
     await expect(tour).toHaveCount(0);
     await expect(page.locator(".bt-sheet, .bt-popover, .bt-stage .cdt")).toHaveCount(0);
     await expect(page.getByTestId("bt-toast")).toContainText("Экскурсия пройдена");
-    await expect(page.getByRole("button", { name: "Сбросить масштаб" }), "the chart is as it was").toHaveCount(0);
+    await expect(page.getByTestId("bt-whole"), "the chart is as it was").toBeDisabled();
   });
 }
 
@@ -58,7 +58,8 @@ test("the arrows go both ways and Esc ends it", async ({ page }) => {
 test("after the tour the page is as it was: the open section and the tab of the report", async ({ page }) => {
   await backtestApi(page);
   await openBacktest(page);
-  await page.locator('[data-section="account"] h2 button').click();
+  await openSettings(page, "account");
+  await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "Сделки" }).click();
   await page.getByTestId("bt-tour-start").click();
   const tour = page.getByTestId("bt-tour");
@@ -66,6 +67,7 @@ test("after the tour the page is as it was: the open section and the tab of the 
   await expect(tour).toHaveAttribute("data-step", "verdict");
   await page.keyboard.press("Escape");
   await expect(tour).toHaveCount(0);
+  await page.getByTestId("bt-configure").click();
   await expect(page.locator('[data-section="account"]')).toHaveClass(/is-open/);
   await expect(page.getByRole("tab", { name: "Сделки" })).toHaveAttribute("aria-selected", "true");
 });

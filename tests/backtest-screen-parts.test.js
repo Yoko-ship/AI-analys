@@ -16,6 +16,8 @@ import { bestOf, ordered, tableRow } from "../frontend/src/features/backtest/rep
 import { bestCell, cellTint } from "../frontend/src/features/backtest/report/grid.js";
 import { tone } from "../frontend/src/features/backtest/report/tone.js";
 import { tradeRows } from "../frontend/src/features/backtest/report/tradeRows.js";
+import { findSecurities, otherKeys } from "../frontend/src/features/backtest/model/search.js";
+import { fieldProblem } from "../frontend/src/features/backtest/ui/numberText.js";
 import { placeTip } from "../frontend/src/features/backtest/tour/place.js";
 import { placeLabels } from "../frontend/src/charts/markerLabels.js";
 import { SETTINGS, historyOf, walk, weekdays } from "./backtest-history.js";
@@ -132,6 +134,15 @@ test("the comparison: an endless factor is first, a row without a result last bo
   assert.equal(bestOf([...idle, tableRow({ id: "c", stats: { netPct: -4, trades: 2 } }, 2, (row) => row.id)]).id, "a");
 });
 
+test("an industry says how many shares it has, not how many trades they made", () => {
+  const industry = { id: "telecom", count: 2, members: [{}, {}], stats: { netPct: 5, trades: 4, winRate: 50 } };
+  const row = tableRow(industry, 0, ({ id }) => id);
+  assert.deepEqual([row.shares, row.count], [2, 4]);
+  const idle = tableRow({ ...industry, stats: { netPct: 0, trades: 0 } }, 0, ({ id }) => id);
+  assert.deepEqual([idle.shares, idle.count, bestOf([idle])], [2, 0, null], "the best is still chosen by trades");
+  assert.equal(tableRow({ id: "a", stats: { netPct: 1, trades: 1 } }, 0, ({ id }) => id).shares, undefined);
+});
+
 test("a cell is greener the better it is", () => {
   const share = (value, goal = "net") => { const [, name, part] = /--(\w+)\) (\d+)%/.exec(cellTint(value, [-10, 5, 20], goal)); return [name, Number(part)]; };
   assert.equal(cellTint(0, [-10, 0, 20], "net", 0), "var(--surface-2)", "no trades: neither a profit nor a loss");
@@ -170,8 +181,11 @@ test("SMA(200) runs from the first day of a year's chart, and nothing is bought 
   const { result: run } = outcomeOf({ set, strategy: state.strategy, account: accountOf(state, SETTINGS), history, settings: SETTINGS });
   const { spec } = priceSpec({ set, strategy: state.strategy, shown: shownNow(state), trades: run.trades, context: { history }, copy: COPY.ru, lang: "ru" });
   const average = spec.series.find(({ key }) => key === "price:SMA(200)");
-  assert.equal(average.data[0].time, set.bars[0].time);
-  assert.ok(average.data.every(({ value }) => Number.isFinite(value)));
+  // The candles before the test are on the chart too, pale; the average is there from the test's first day.
+  assert.equal(average.data[0].time, set.all[0].time);
+  const tested = average.data.filter(({ time }) => time >= set.bars[0].time);
+  assert.equal(tested[0].time, set.bars[0].time);
+  assert.ok(tested.every(({ value }) => Number.isFinite(value)));
   assert.ok(run.trades.length > 0);
   assert.ok(run.trades.every(({ entryTime }) => entryTime >= set.bars[0].time));
 });
@@ -254,4 +268,32 @@ test("a share chosen in the backtest is brought to the simulation, one nobody ch
   state = change(state, { type: "mode", mode: "backtest" });
   assert.equal(change(state, sim).asked, null, "there and back is not another question");
   assert.equal(change(change(state, { type: "ticker", ticker: "KVTS" }), sim).asked.ticker, "KVTS");
+});
+
+test("a ticker typed with the keyboard in the other alphabet is found, and only when nothing else is", () => {
+  const items = [{ ticker: "HMKB", name: "Hamkorbank" }, { ticker: "UZTL", name: "Uztelecom" }];
+  assert.deepEqual([otherKeys("рьли"), otherKeys("HMKB")], ["hmkb", "рьли"]);
+  assert.deepEqual(findSecurities(items, "рьли").items.map(({ ticker }) => ticker), ["HMKB"]);
+  assert.deepEqual(findSecurities(items, "Хамкорбанк").items.map(({ ticker }) => ticker), ["HMKB"]);
+  assert.deepEqual(findSecurities(items, "ъъъ").items, []);
+});
+
+test("a field with a name of its own says its range in short", () => {
+  const say = (text, name) => fieldProblem(text, { min: 0, max: 10, value: 1, lang: "ru", name }, true);
+  assert.equal(say("11", "Комиссия"), "Комиссия: от 0 до 10");
+  assert.equal(say("10", "Комиссия"), null);
+  assert.match(say("11", null), /^Число от 0 до 10\. В расчёте остаётся 1\./);
+});
+
+test("a chosen trade is brighter than the others, and the trades can be put away", () => {
+  const history = historyOf(walk(300)), set = barsFor(history, null, "D", "1y"), at = (entryIndex, exitIndex, pnl) => ({ entryIndex, exitIndex, entryPrice: 100, exitPrice: 100 + pnl, pnl, pnlPct: pnl });
+  const trades = [at(5, 20, 10), at(40, 60, -5)];
+  const price = (rest) => priceSpec({ set, strategy: { buy: [], sell: [] }, shown: [], trades, context: { history }, copy: COPY.ru, lang: "ru", ...rest }).spec.series[0];
+  const alpha = (color) => Number(/([\d.]+)\)$/.exec(color)[1]);
+  const [won, lost] = price({}).boxes;
+  assert.equal(alpha(won.fill), alpha(lost.fill));
+  assert.notEqual(won.fill, lost.fill);
+  const [chosen, other] = price({ selected: trades[0] }).boxes;
+  assert.ok(alpha(chosen.fill) > alpha(won.fill) && alpha(other.fill) < alpha(lost.fill));
+  assert.deepEqual([price({ tradesShown: false }).boxes, price({ tradesShown: false }).markers], [[], []]);
 });

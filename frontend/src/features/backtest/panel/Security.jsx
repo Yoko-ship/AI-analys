@@ -6,8 +6,6 @@ import { Icon } from "../ui/Icon.jsx";
 import { percent, plain } from "../model/format.js";
 import { findSecurities, matchParts } from "../model/search.js";
 
-export const securitySummary = ({ ticker }, security) => (security ? `${ticker} · ${security.name}` : ticker || "");
-
 const tone = (value) => (value > 0 ? "is-up" : value < 0 ? "is-down" : "");
 
 function Marked({ text, query }) {
@@ -41,34 +39,31 @@ function LeadOption({ lead, id, active, onPoint }) {
   );
 }
 
-function Picked({ security, copy, lang }) {
-  return (
-    <div className="bt-picked" data-testid="bt-picked">
-      <span className="bt-logo"><CompanyLogo logo={security.logo} ticker={security.ticker} name="" /></span>
-      <span className="bt-option-name" title={security.fullName}><b>{security.ticker}</b><small>{security.name}</small></span>
-      {"price" in security && <span className="bt-option-price"><b>{plain(security.price, lang)} {copy.sum}</b>
-        {security.halted ? <small className="is-halted">{copy.search.halted}</small>
-          : Number.isFinite(security.change_year_pct) && <small className={tone(security.change_year_pct)}>{percent(security.change_year_pct, lang)} {copy.search.year}</small>}</span>}
-    </div>
-  );
+/** Which securities are listed: the ones easy to buy and sell, all, or an industry. */
+function Filters({ items, value, onChange, copy }) {
+  const sectors = React.useMemo(() => [...new Map(items.filter((item) => item.sector).map((item) => [item.sector, item.sector_label])).entries()], [items]);
+  const chip = (key, label) => <button key={key} type="button" data-filter={key} aria-pressed={value === key} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => onChange(key)}>{label}</button>;
+  return <div className="bt-filters" role="group" aria-label={copy.search.filters}>{chip("easy", copy.search.easy)}{chip("all", copy.search.any)}{sectors.map(([key, label]) => chip(`sector:${key}`, label))}</div>;
 }
+const EASY = 3;
+const passes = (filter) => (item) => filter === "all" || (filter === "easy" ? item.level === EASY && !item.halted : `sector:${item.sector}` === filter);
 
 /**
- * The field and the list under it: by the ticker, the name or the industry, from the keyboard too.
+ * The field, and while it is typed in the list under it: by the ticker, the name or the industry, from the keyboard too.
  * `lead` is a row over the securities while nothing is searched for; one that `refusalOf` has a
- * word about is shown with it and cannot be chosen. `children` stand right under the list.
+ * word about is shown with it and cannot be chosen.
  */
-export function Security({ lead = null, refusalOf = () => null, children }) {
-  const { state, copy, lang, securities, security, recent, openSecurity, searchRef } = useBacktest();
-  const [query, setQuery] = React.useState("");
+export function Security({ lead = null, refusalOf = () => null }) {
+  const { state, copy, lang, securities, recent, openSecurity, searchRef } = useBacktest();
+  const [query, setQuery] = React.useState(""), [filter, setFilter] = React.useState("all");
   const [active, setActive] = React.useState(0);
   const [focused, setFocused] = React.useState(false);
   const list = React.useRef(null);
   const id = React.useId();
   const items = securities.data?.items;
-  const found = React.useMemo(() => findSecurities(items || [], query, recent), [items, query, recent]);
+  const found = React.useMemo(() => findSecurities((items || []).filter(passes(filter)), query, recent), [items, query, recent, filter]);
   // The rows the arrows go through: the lead, when it is there, is the first of them.
-  const above = lead && items && !query.trim() ? 1 : 0, count = found.items.length + above;
+  const above = lead && items && !query.trim() && filter === "all" ? 1 : 0, count = found.items.length + above;
   const at = Math.min(active, count - 1);
 
   const move = (to) => {
@@ -78,10 +73,12 @@ export function Security({ lead = null, refusalOf = () => null, children }) {
     const row = list.current?.querySelectorAll("[role=option]")[next];
     if (row) list.current.scrollTop = Math.max(row.offsetTop + row.offsetHeight - list.current.clientHeight, Math.min(list.current.scrollTop, row.offsetTop - 28));
   };
-  const pick = (item) => { if (refusalOf(item)) return; setQuery(""); setActive(0); if (list.current) list.current.scrollTop = 0; openSecurity(item.ticker); };
+  const close = () => { setQuery(""); setActive(0); searchRef.current?.blur(); };
+  const pick = (item) => { if (refusalOf(item)) return; close(); openSecurity(item.ticker); };
+  const pickLead = () => { close(); lead.onPick(); };
   const onKeyDown = (event) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); move(at + (event.key === "ArrowDown" ? 1 : -1)); }
-    if (event.key === "Enter" && at >= 0) { event.preventDefault(); if (at < above) lead.onPick(); else pick(found.items[at - above]); }
+    if (event.key === "Enter" && at >= 0) { event.preventDefault(); if (at < above) pickLead(); else pick(found.items[at - above]); }
     // A query is put away first; the next Esc is the sheet's.
     if (event.key === "Escape") { if (query) { event.preventDefault(); event.stopPropagation(); setQuery(""); setActive(0); } else event.currentTarget.blur(); }
   };
@@ -89,19 +86,20 @@ export function Security({ lead = null, refusalOf = () => null, children }) {
 
   return (
     <div className="bt-search">
-      {security && <Picked security={security} copy={copy} lang={lang} />}
       <div className="bt-search-field">
         <Icon name="search" size={16} />
-        <input ref={searchRef} type="search" role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list" aria-label={copy.search.label}
+        <input ref={searchRef} type="search" role="combobox" aria-expanded={focused} aria-controls={`${id}-list`} aria-autocomplete="list" aria-label={copy.search.label}
           aria-activedescendant={focused && at >= 0 ? `${id}-${at}` : undefined} placeholder={copy.search.placeholder} autoComplete="off" spellCheck={false} value={query}
           data-testid="bt-search" onChange={(event) => { setQuery(event.target.value); setActive(0); if (list.current) list.current.scrollTop = 0; }}
           data-own-escape={query ? "" : undefined} onKeyDownCapture={onKeyDown} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
         <kbd aria-hidden="true">/</kbd>
       </div>
-      {securities.failed && !items && <div className="bt-inline-note" role="alert">{copy.search.failed} <button type="button" className="bt-link is-accent" onClick={securities.retry}>{copy.retry}</button></div>}
-      {items && !found.items.length && <p className="bt-hint" role="status">{copy.search.none(query.trim(), items[0]?.ticker)}</p>}
+      <div className="bt-search-list" hidden={!focused} onMouseDown={(event) => event.preventDefault()}>
+      {items && <Filters items={items} value={filter} onChange={(next) => { setFilter(next); setActive(0); if (list.current) list.current.scrollTop = 0; }} copy={copy} />}
+      {securities.failed && !items && <div className="bt-inline-note" role="alert">{copy.search.failed} <button type="button" className="bt-link is-accent" onMouseDown={(event) => event.preventDefault()} onClick={securities.retry}>{copy.retry}</button></div>}
+      {items && !found.items.length && <p className="bt-hint" role="status">{query.trim() ? copy.search.none(query.trim(), items[0]?.ticker) : copy.search.empty}</p>}
       <ul className="bt-options" id={`${id}-list`} role="listbox" aria-label={copy.search.all} ref={list} hidden={!count}>
-        {above > 0 && <LeadOption lead={lead} id={`${id}-0`} active={focused && at === 0} onPoint={() => { if (active) setActive(0); }} />}
+        {above > 0 && <LeadOption lead={{ ...lead, onPick: pickLead }} id={`${id}-0`} active={focused && at === 0} onPoint={() => { if (active) setActive(0); }} />}
         {found.items.map((item, index) => (
           <React.Fragment key={item.ticker}>
             {heading(index) && <li className="bt-options-head" role="presentation">{heading(index)}</li>}
@@ -110,7 +108,7 @@ export function Security({ lead = null, refusalOf = () => null, children }) {
           </React.Fragment>
         ))}
       </ul>
-      {children}
+      </div>
     </div>
   );
 }

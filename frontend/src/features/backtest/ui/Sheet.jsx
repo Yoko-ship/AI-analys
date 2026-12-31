@@ -35,7 +35,7 @@ function useKeyboard(active) {
 
 /**
  * A sheet from the bottom of a phone's screen: closes by a pull down, by its cross, by a
- * press on the shade and by Esc. Notifications are shown inside it. `footer` stays in sight while the rest scrolls.
+ * press on the shade and by Esc; on its way out it is no dialog any more. Notifications are shown inside it. `footer` stays in sight while the rest scrolls.
  */
 export function Sheet({ open, title, closeLabel, onClose, footer = null, children, name, inert = false }) {
   const { mounted, shown } = useLeaving(open, SHEET_MS);
@@ -101,7 +101,7 @@ export function Sheet({ open, title, closeLabel, onClose, footer = null, childre
     if (event.type === "pointerup" && (held.by > CLOSE_PX || quick)) onClose();
   };
   return createPortal(
-    <div className={`bt-layer ${shown ? "is-shown" : ""}`} data-sheet={name} data-uzt-skip="" role="dialog" aria-modal="true" aria-labelledby={id}>
+    <div className={`bt-layer ${shown ? "is-shown" : ""}`} data-sheet={name} data-uzt-skip="" role="dialog" aria-modal="true" aria-hidden={!open || undefined} aria-labelledby={id}>
       <div ref={setNotes} role="status" />
       <div className="bt-shade" ref={shade} onClick={onClose} data-testid="bt-shade" />
       <div className="bt-sheet" tabIndex={-1} ref={box}

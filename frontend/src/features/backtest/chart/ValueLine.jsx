@@ -1,14 +1,16 @@
 import React from "react";
 import { useBacktest } from "../Context.jsx";
+import { useCursor } from "./cursor.js";
 import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { amount, dateText, percent, priceText, shares } from "../model/format.js";
 
 /** The candle under the pointer, or the last one, in figures. */
-export function ValueLine({ index }) {
-  const { state, set, copy, lang } = useBacktest();
-  const at = index ?? set.bars.length - 1, bar = set.bars[at];
+export function ValueLine() {
+  const { state, set, copy, lang, cursor } = useBacktest(), { time } = useCursor(cursor);
+  const pointed = time == null ? -1 : set.all.findIndex((one) => one.time === time);
+  const at = pointed < 0 ? set.offset + set.bars.length - 1 : pointed, bar = set.all[at];
   if (!bar) return null;
-  const before = set.full[set.offset + at - 1];
+  const before = set.all[at - 1];
   const change = before ? (bar.close / before.close - 1) * 100 : null;
   const figure = (name, value, minor) => <span className={minor ? "is-minor" : ""}>{name} <b>{priceText(value, lang)}</b></span>;
   return (

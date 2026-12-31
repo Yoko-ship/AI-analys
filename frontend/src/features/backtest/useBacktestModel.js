@@ -7,20 +7,28 @@ import { useRecent } from "./data/useRecent.js";
 import { result } from "./model/format.js";
 import { missingOf, outcomeOf, tradedLately } from "./model/run.js";
 import { accountOf } from "./model/state.js";
+import { createCursor } from "./chart/cursor.js";
+import { usePanelHeight } from "./ui/Divider.jsx";
 import { useLayers } from "./ui/Layers.jsx";
 
 /** The data of the chosen security and what the strategy made on it. */
 export function useCalculation({ state, settings, lang }) {
-  const { ticker, interval, period, strategy } = state;
+  const { ticker, interval, period, range, strategy } = state;
   const read = useHistory(ticker, lang);
   const { history } = read;
-  const minutes = useMinutes(ticker, interval, period, history?.as_of || history?.last_trade || null);
+  const minutes = useMinutes(ticker, interval, period, history?.as_of || history?.last_trade || null, range);
   const { needed, intraday } = minutes;
-  const set = React.useMemo(() => (history && (!needed || intraday) ? barsFor(history, intraday, interval, period) : null), [history, needed, intraday, interval, period]);
+  const set = React.useMemo(() => (history && (!needed || intraday) ? barsFor(history, intraday, interval, period, { range }) : null), [history, needed, intraday, interval, period, range]);
   const account = React.useMemo(() => (settings ? accountOf(state, settings) : state.account), [state.account, settings]); // eslint-disable-line react-hooks/exhaustive-deps -- of the state only the account is read
-  const outcome = React.useMemo(() => outcomeOf({ set: settings ? set : null, strategy, account, history, settings }), [set, strategy, account, history, settings]);
+  // How long the last result took, for what is dragged to know whether to wait.
+  const took = React.useRef(0);
+  const outcome = React.useMemo(() => {
+    const began = performance.now(), found = outcomeOf({ set: settings ? set : null, strategy, account, history, settings });
+    took.current = performance.now() - began;
+    return found;
+  }, [set, strategy, account, history, settings]);
   const missing = React.useMemo(() => missingOf(set, strategy), [set, strategy]);
-  return { history, set, minutes, account, outcome, missing, status: read.status, savedOn: read.savedOn, retryHistory: read.retry };
+  return { history, set, minutes, account, outcome, missing, took, status: read.status, savedOn: read.savedOn, retryHistory: read.retry };
 }
 
 /** Why there is no result, in the reader's words and with the way on (§4в). */
@@ -43,47 +51,59 @@ export function useObstacle({ state, act, copy, settings, securities, calculatio
   }
   if (obstacle.code === "empty") {
     return minutes.needed ? { code: "empty", title: note.minutesEmpty, text: note.emptyMore, action: { label: note.longer, run: () => { act({ type: "interval", interval: "D" }); act({ type: "period", period: "max" }); } } }
-      : { code: "empty", title: note.empty, text: note.emptyMore, action: state.period === "max" ? choose : { label: note.longer, run: () => act({ type: "period", period: "max" }) } };
+      : { code: "empty", title: note.empty, text: note.emptyMore, action: state.period === "max" && !state.range ? choose : { label: note.longer, run: () => act({ type: "period", period: "max" }) } };
   }
   return { code: "error", title: note.failedCalc, text: note.failedMore, action: choose };
 }
 
 const typing = (element) => element instanceof Element && Boolean(element.closest("input, textarea, select, [contenteditable='true']"));
 
+/** The «/» key goes to the search, from anywhere but a field. */
+export function useSlash(run) {
+  React.useEffect(() => {
+    const onKey = (event) => {
+      if (!(event.key === "/" || (event.code === "Slash" && !event.shiftKey)) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+      if (document.body.classList.contains("bt-touring")) return;
+      event.preventDefault();
+      run();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [run]);
+}
+
+export const REPORT_HEIGHT = { min: 210, max: 530, first: 350 };
+
 /** The parts of the screen the reader moves between, and the «/» key of the search. */
 export function usePlaces({ act }) {
-  const { phone, show, hide } = useLayers();
-  const [section, setSection] = React.useState("strategy");
+  const { show, hide } = useLayers();
+  const [section, setSection] = React.useState("rules");
   const [tab, setTab] = React.useState("overview");
   const [check, setCheck] = React.useState("mc");
   const [compareMode, setCompareMode] = React.useState("strategies");
   const [drawing, setDrawing] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [recent, remember] = useRecent();
-  const searchRef = React.useRef(null), reportRef = React.useRef(null);
+  const searchRef = React.useRef(null), reportRef = React.useRef(null), chartRef = React.useRef(null);
+  const [cursor] = React.useState(createCursor), [tradesShown, setTradesShown] = React.useState(true), [holdShown, setHoldShown] = React.useState(true), [expanded, setExpanded] = React.useState(false);
+  const [reportHeight, setReportHeight] = usePanelHeight("uz_backtest_report_height", REPORT_HEIGHT);
   const showSection = React.useCallback((id) => {
-    if (phone) show("settings");
-    setSection(id);
-    // The field can be typed in once its section has opened.
-    if (id === "security") requestAnimationFrame(() => requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: phone })));
-  }, [phone, show]);
+    if (id === "strategy") show("strategy");
+    else if (id === "security") {
+      hide();
+      // A sheet gives the focus back as it closes, and only then can the field have it.
+      requestAnimationFrame(() => requestAnimationFrame(() => searchRef.current?.focus()));
+    } else { show("settings"); setSection(id); }
+  }, [show, hide]);
   const openSecurity = React.useCallback((ticker) => { remember(ticker); act({ type: "ticker", ticker }); }, [act, remember]);
   const showReport = React.useCallback(() => {
     hide();
     // After the sheet has let the page go.
     requestAnimationFrame(() => requestAnimationFrame(() => reportRef.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })));
   }, [hide]);
-  React.useEffect(() => {
-    const onKey = (event) => {
-      if (!(event.key === "/" || (event.code === "Slash" && !event.shiftKey)) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
-      if (document.body.classList.contains("bt-touring")) return;
-      event.preventDefault();
-      showSection("security");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [showSection]);
-  return { section, setSection, showSection, tab, setTab, check, setCheck, compareMode, setCompareMode, drawing, setDrawing, saving, setSaving, recent, remember, openSecurity, searchRef, reportRef, showReport };
+  const search = React.useCallback(() => showSection("security"), [showSection]);
+  useSlash(search);
+  return { section, setSection, showSection, tab, setTab, chartRef, cursor, tradesShown, setTradesShown, holdShown, setHoldShown, expanded, setExpanded, reportHeight, setReportHeight, check, setCheck, compareMode, setCompareMode, drawing, setDrawing, saving, setSaving, recent, remember, openSecurity, searchRef, reportRef, showReport };
 }
 
 export function resultOf({ stats }, state, copy, lang) {

@@ -31,7 +31,7 @@ test("§8.4: every template and any rules come back from their link as they were
     assert.deepEqual(round(state), state, id);
   }
   const own = {
-    ticker: "HMKBP", mode: "backtest", from: null, interval: "W", period: "5y", template: null,
+    ticker: "HMKBP", mode: "backtest", from: null, interval: "W", period: "5y", range: null, template: null,
     strategy: { buy: [{ left: of("bbu", { n: 30, k: 2.5 }), op: "xa", right: num(-1.5) }, { left: of("macds", { f: 5, s: 35, g: 5 }), op: "lt", right: of("macd") }, { left: of("rnp"), op: "gt", right: num(20) }],
       sell: [{ left: of("close"), op: "xb", right: of("ema", { n: 9 }) }], buyMode: "any", sellMode: "all", hold: false, stop: 7.5, take: 40, maxHold: 30, partPct: 50, partGain: 12 },
     account: { capital: 25e6, sizePct: 80, feePct: 0.3, minFee: 5000, slippagePct: 0, dividends: false, dividendTaxPct: 5, liquidity: false, participationPct: 20 },
@@ -87,4 +87,17 @@ test("own rules of which only some can be read are kept and told of; an empty li
 test("§6д: the simulation has an address of its own", () => {
   assert.equal(readAddress("?mode=sim").mode, "sim");
   assert.match(writeAddress({ ...ADDRESS_DEFAULTS(), mode: "sim" }), /mode=sim/);
+});
+
+test("own dates are in the address, win over the period and give way to the usual one when they are wrong", () => {
+  const asked = readAddress("?t=HMKB&s=sma&from=2025-01-01&to=2025-12-31&per=3y");
+  assert.deepEqual([asked.range, asked.from], [{ from: "2025-01-01", to: "2025-12-31" }, null]);
+  assert.equal(writeAddress({ ...ADDRESS_DEFAULTS(), ticker: "HMKB", range: asked.range }), "?t=HMKB&s=sma&from=2025-01-01&to=2025-12-31");
+  for (const wrong of ["from=2025-12-31&to=2025-01-01", "from=2025-02-30&to=2025-05-01", "from=2025-01-01", "to=2025-01-01", "from=yesterday&to=today"]) {
+    const state = readAddress(`?t=HMKB&${wrong}&per=3y`);
+    assert.deepEqual([state.range, state.period], [null, "1y"], wrong);
+  }
+  const fromChart = { ...ADDRESS_DEFAULTS(), ticker: "HMKB", range: asked.range, from: "chart" };
+  assert.deepEqual([readAddress(writeAddress(fromChart)).from, readAddress(writeAddress(fromChart)).range], ["chart", asked.range]);
+  assert.equal(readAddress("?t=HMKB&from=chart&per=3y").period, "3y", "the chart's own link is no date");
 });

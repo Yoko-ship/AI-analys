@@ -39,7 +39,8 @@ const LINES = new Set(["line", "area", "baseline"]);
  *
  * spec = {
  *   series: [{ key, kind, pane, data, options, markers, glyphs, segments, boxes, lines, scale }],
- *   (`spreadLabels`: the texts of `markers` keep off one another, markerLabels.js),
+ *   (`spreadLabels`: the texts of `markers` keep off one another, markerLabels.js; an object
+ *   there is the look of them, { outlined, most }),
  *   main: key of the series the crosshair, clicks and the visible range read,
  *   panes: [{ key, height, title }] for panes 1…n (pane 0 takes the rest),
  *   (a `paneTitles` prop, one entry per sub-pane, overrides a title in place —
@@ -55,8 +56,11 @@ const LINES = new Set(["line", "area", "baseline"]);
  * a span — a pattern picked from a list — without resetting anything else.
  *
  * `overlay(layout)` draws HTML over the canvas — badges a reader can tab to and
- * tap. `layout` is { width, height, x(time) } of the price pane, renewed on
- * every pan, zoom, resize and rebuild.
+ * tap. `layout` is { width, height, x(time), index(x) } of the price pane, renewed on
+ * every pan, zoom, resize and rebuild; `index` is the bar at a place, whole or not.
+ *
+ * `cursor` is a ref that receives { show(time) }: the crosshair of this chart put at a
+ * time by another one, or taken away with null. `onHover` is not told of it.
  *
  * `followNewBars`: when a rebuild brings a later last bar and the reader has not
  * moved the view, it opens again on `initialView`, so a running session stays
@@ -78,7 +82,7 @@ const LINES = new Set(["line", "area", "baseline"]);
  * also says `atEnd` and `atStart`. `floor(right)` is the first bar a zoom may
  * reach with `right` on the edge; `controls` is a ref that receives { toLast }.
  * `axis` = { tick(time), title(time) } names the bars under the chart and at the
- * crosshair.
+ * crosshair. `room` is the part of the view an opening leaves empty after the last bar, for what is shown there.
  *
  * `log`: the price scale is logarithmic.
  *
@@ -92,7 +96,7 @@ const LINES = new Set(["line", "area", "baseline"]);
  */
 export default function LwCanvas({
   spec, height, lang, grid = true, crosshair = true, pan = true, viewKey, initialView = null,
-  resetToken = 0, focus = null, paneTitles = null, preserveTimeOnPrepend = false, followNewBars = false, onHover, onClick, onRange, onReady, overlay = null, explore = null, axis = null, drawing = null, log = false, reveal = null, className = "", style, ...rest
+  resetToken = 0, focus = null, paneTitles = null, preserveTimeOnPrepend = false, followNewBars = false, onHover, onClick, onRange, onReady, overlay = null, cursor = null, explore = null, axis = null, drawing = null, log = false, reveal = null, className = "", style, ...rest
 }) {
   const boxRef = React.useRef(null);
   const chartRef = React.useRef(null);
@@ -138,6 +142,8 @@ export default function LwCanvas({
   const leadRef = React.useRef(null);
   const pulseRef = React.useRef(null);
   const hasOverlay = Boolean(overlay);
+  // Another chart is putting the crosshair here.
+  const placingRef = React.useRef(false);
 
   const exploring = Boolean(explore);
   cbRef.current = { onHover, onClick, onRange, onReady, explore, pan, crosshair };
@@ -166,7 +172,7 @@ export default function LwCanvas({
         const chart = chartRef.current;
         if (!chart) return;
         const ts = chart.timeScale();
-        setLayout({ width: ts.width(), height: chart.panes()[0]?.getHeight() || 0, x: (time) => ts.timeToCoordinate(time) });
+        setLayout({ width: ts.width(), height: chart.panes()[0]?.getHeight() || 0, x: (time) => ts.timeToCoordinate(time), index: (x) => ts.coordinateToLogical(x) });
       });
     });
   }, []);
@@ -238,8 +244,8 @@ export default function LwCanvas({
       const view = initialViewRef.current;
       const main = specRef.current?.series.find((x) => x.key === specRef.current.main);
       const last = (main?.data.length || 1) - 1;
-      const from = view?.from || 0;
-      return { from, to: view && view.to < last ? view.to : last + gapAfter(last - from + 1, chartRef.current.timeScale().width()) };
+      const from = view?.from || 0, count = last - from + 1, room = cbRef.current.explore?.room || 0;
+      return { from, to: view && view.to < last ? view.to : last + Math.max(count * room / (1 - room), gapAfter(count, chartRef.current.timeScale().width())) };
     };
     const apply = () => {
       const chart = chartRef.current;
@@ -456,6 +462,7 @@ export default function LwCanvas({
       if (lastParam) onMove(lastParam);
     };
     const onMove = (param) => {
+      if (placingRef.current) return;
       lastParam = param;
       if (drag?.moved) return;
       const s = specRef.current;
@@ -793,7 +800,7 @@ export default function LwCanvas({
         const m = createSeriesMarkers(api, item.spreadLabels ? item.markers.map(({ text: _text, ...marker }) => marker) : item.markers);
         live.detach.push(() => m.detach());
         if (item.spreadLabels) {
-          const p = new MarkerLabelsPrimitive(item.markers, item.data);
+          const p = new MarkerLabelsPrimitive(item.markers, item.data, item.spreadLabels === true ? {} : { surface: th.panel, ...item.spreadLabels });
           api.attachPrimitive(p);
           live.detach.push(() => api.detachPrimitive(p));
         }
@@ -966,6 +973,18 @@ export default function LwCanvas({
   React.useImperativeHandle(explore?.controls, () => ({
     // The button leaves with the walk it starts; the keyboard goes back to the chart.
     toLast: () => { boxRef.current?.parentElement.focus({ preventScroll: true }); actRef.current.toLast?.(); },
+    zoom: (factor) => { settle(); actRef.current.zoom?.(factor); },
+  }), [settle]);
+  React.useImperativeHandle(cursor, () => ({
+    show: (time) => {
+      const chart = chartRef.current, { series } = liveRef.current, main = specRef.current?.main, api = series.get(main);
+      if (!chart || !api) return;
+      placingRef.current = true;
+      try {
+        const bar = time == null ? null : specRef.current.series.find((item) => item.key === main).data.find((one) => one.time === time);
+        if (bar) chart.setCrosshairPosition(bar.value ?? bar.close, time, api); else chart.clearCrosshairPosition();
+      } finally { placingRef.current = false; }
+    },
   }), []);
   const onKeyDown = (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.target !== event.currentTarget) return;

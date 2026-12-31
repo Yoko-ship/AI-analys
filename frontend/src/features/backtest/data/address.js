@@ -20,7 +20,7 @@ export function addressOf(state) {
 /** The address for someone else, who did not come from the reader's chart. */
 export function sharedAddress(href) {
   const url = new URL(href);
-  url.searchParams.delete("from");
+  for (const key of ["from", "src"]) if (url.searchParams.get(key) === "chart") url.searchParams.delete(key);
   return url.href;
 }
 

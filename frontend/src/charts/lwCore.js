@@ -346,7 +346,7 @@ export class SegmentsPrimitive {
 /**
  * Shaded rectangles behind the price — the extent of each figure, from its
  * first session to the one that completed it. ``boxes``: [{ from, to (chart
- * time), high, low, fill }].
+ * time), high, low, fill, least }]; ``least``: no side is drawn thinner.
  */
 export class BoxesPrimitive {
   constructor(boxes) {
@@ -372,7 +372,8 @@ export class BoxesPrimitive {
         const y1 = this._series.priceToCoordinate(b.high), y2 = this._series.priceToCoordinate(b.low);
         if (x1 == null || x2 == null || y1 == null || y2 == null) return;
         ctx.fillStyle = b.fill;
-        ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1) || 1, Math.abs(y2 - y1) || 1);
+        const least = b.least || 0;
+        ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.max(least, Math.abs(x2 - x1)) || 1, Math.max(least, Math.abs(y2 - y1)) || 1);
       });
     });
   }

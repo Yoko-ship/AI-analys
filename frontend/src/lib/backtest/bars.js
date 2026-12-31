@@ -64,16 +64,29 @@ function periodOffset(full, period, until) {
   return first < 0 ? full.length : first;
 }
 
+/** A test on the reader's own dates needs at least this many trading days. */
+export const LEAST_DAYS = 5;
+export const isIsoDay = (text) => /^\d{4}-\d\d-\d\d$/.test(text || "") && !Number.isNaN(Date.parse(text)) && new Date(`${text}T00:00:00Z`).toISOString().slice(0, 10) === text;
+
+/** How many days with trades there are from `from` to `to` at the interval of `set`. */
+export function daysWithin(history, { interval, all }, { from, to }) {
+  const days = intervalMinutes(interval) ? [...new Set(all.filter((bar) => !bar.quiet).map((bar) => isoOf(bar.time)))] : (history.candles || []).map(([date]) => date);
+  return days.filter((day) => day >= from && day <= to).length;
+}
+
 /**
  * `full` is every candle there is, `bars` those of the period, `offset` where they
  * begin. `intraday` is the answer of /api/intraday with all its pages joined
  * (`openDay`: a session still on). `until` ends the period on a common day when
- * several securities are compared.
+ * several securities are compared. `range` ({ from, to }) are the reader's own dates in place
+ * of the period: whole candles within them, from the next one traded to the one before. Nothing
+ * after them is in `full`; `all` keeps it for the chart.
  */
-export function barsFor(history, intraday, interval, period, { until = null } = {}) {
-  const end = until || lastDayOf(history);
+export function barsFor(history, intraday, interval, period, { until = null, range = null } = {}) {
+  const last = until || lastDayOf(history), own = range && (!last || range.to < last) ? range.to : null, end = own || last;
   const all = intervalMinutes(interval) ? minuteBars(history, intraday, interval) : dailyBars(history, interval);
-  const full = until ? all.filter((bar) => isoOf(bar.time) <= until) : all;
-  const offset = full.length ? periodOffset(full, period, end) : 0;
-  return { interval, period, until: end, full, offset, bars: full.slice(offset) };
+  const full = own || until ? all.filter((bar) => isoOf(bar.time) <= end) : all;
+  const begin = range ? full.findIndex((bar) => isoOf(startOf(bar)) >= range.from) : full.length ? periodOffset(full, period, end) : 0;
+  const offset = begin < 0 ? full.length : begin;
+  return { interval, period, range, until: end, all, full, offset, bars: full.slice(offset) };
 }

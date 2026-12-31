@@ -1,19 +1,21 @@
 import { expect, test } from "@playwright/test";
 import { readDownload } from "./helpers/download.js";
-import { backtestApi, openBacktest, plain } from "./helpers/backtest-api.js";
+import { backtestApi, openBacktest, openSettings, openStrategies, pickTemplate, plain } from "./helpers/backtest-api.js";
 
 const tab = (page, name) => page.getByRole("tab", { name });
 const says = async (locator) => plain(await locator.innerText());
 
-test("the overview: a phrase, trust, four tiles and every figure under one button", async ({ page }) => {
+test("the overview: a phrase, trust, six tiles, and every figure on a tab of its own beside buying and holding", async ({ page }) => {
   await backtestApi(page);
   await openBacktest(page, "?t=HMKB&per=3y");
   await expect(page.getByTestId("bt-verdict")).toContainText(/Стратегия (заработала|потеряла)/);
-  await expect(page.getByTestId("bt-tiles").locator("> *")).toHaveCount(4);
+  await expect(page.getByTestId("bt-tiles").locator("> *")).toHaveCount(6);
   await expect(page.getByTestId("bt-equity")).toBeVisible();
   await expect(page.getByTestId("bt-reaction")).toContainText("торговых дней после публикации");
-  const all = page.getByRole("button", { name: "Все показатели" });
-  await all.click();
+  await expect(page.getByRole("tab")).toHaveText(["Обзор", "Показатели", /^Сделки\d+$/, "Надёжность", "Сравнение"]);
+  await tab(page, "Показатели").click();
+  await expect(page.getByTestId("bt-figures").locator("caption")).toHaveText(["Доходность", "Риск", "Сделки"]);
+  await expect(page.getByTestId("bt-figures").locator("thead").first()).toHaveText("СтратегияКупить и держать");
   for (const name of ["Начальный капитал", "Конечный капитал", "В год (CAGR)", "Фактор прибыли", "Фактор восстановления", "Коэффициент Шарпа", "Коэффициент Сортино", "Убыточных подряд", "Средняя длительность", "Время в рынке", "Уплачено комиссии"]) {
     await expect(page.getByTestId("bt-figures")).toContainText(name);
   }
@@ -23,8 +25,9 @@ test("a changed setting changes the result at once, on the chart and in the repo
   await backtestApi(page);
   await openBacktest(page, "?t=HMKB&per=3y");
   const before = await says(page.getByTestId("bt-verdict"));
-  await page.locator('[data-template="rsi"]').click();
+  await pickTemplate(page, "rsi");
   await expect(page.getByTestId("bt-verdict")).not.toHaveText(before);
+  await openStrategies(page);
   await expect(page.locator('[data-template="rsi"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("bt-about")).toContainText("RSI(14)");
 });
@@ -34,7 +37,7 @@ test("the liquidity switch: off, everything fills at once; on again, the same re
   await openBacktest(page, "?t=UZMK&per=3y&s=trsi");
   const partly = await says(page.getByTestId("bt-verdict"));
   await expect(page.getByTestId("bt-trust")).toContainText("купить удавалось на");
-  await page.locator('[data-section="account"] h2 button').click();
+  await openSettings(page, "account");
   const liquidity = page.getByTestId("bt-liquidity");
   await liquidity.click();
   await expect(page).toHaveURL(/liq=0/);
@@ -94,6 +97,22 @@ test("a cell of the grid applies its settings", async ({ page }) => {
   await expect(cells.first()).toHaveClass(/is-current/);
 });
 
+test("MACD has three lengths to search, and a cell changes both its conditions", async ({ page }) => {
+  await backtestApi(page);
+  await openBacktest(page, "?t=HMKB&per=3y&s=macd");
+  await tab(page, "Надёжность").click();
+  await page.locator('.bt-report [data-value="opt"]').click();
+  const options = (await page.getByTestId("bt-opt-x").locator("option").allInnerTexts()).map(plain);
+  expect(options.slice(0, 3)).toEqual(["MACD — быстрая", "MACD — медленная", "MACD — сигнальная"]);
+  expect(options).toHaveLength(8);
+  await page.getByTestId("bt-grid").getByRole("button").first().click();
+  await expect(page.getByTestId("bt-grid").getByRole("button").first()).toHaveClass(/is-current/);
+  const query = new URL(page.url()).searchParams, lengths = [query.get("b"), query.get("x")].flatMap((rule) => [...rule.matchAll(/macds?_(\d+)_(\d+)/g)].map(([, f, s]) => `${f}/${s}`));
+  expect(lengths).toHaveLength(4);
+  expect(new Set(lengths).size).toBe(1);
+  expect(lengths[0]).not.toBe("12/26");
+});
+
 test("comparison: strategies against buy and hold, securities, industries", async ({ page }) => {
   const { calls } = await backtestApi(page);
   await openBacktest(page, "?t=HMKB&per=3y");
@@ -112,10 +131,22 @@ test("comparison: strategies against buy and hold, securities, industries", asyn
   expect(calls.filter((call) => call.includes("/api/backtest/histories")).length).toBeGreaterThan(0);
   const alone = (await table.locator("tbody tr", { hasText: "URTS" }).locator("td").allInnerTexts()).map(plain).slice(0, 2);
 
+  await expect(table.locator("tbody tr", { hasText: "URTS" }).locator("td").nth(2), "a difference of two percentages").toHaveText(/^[-+]?[\d\s]+(,\d)?\sп\.п\.$/);
+
   await page.getByRole("button", { name: "Отрасли" }).click();
   await expect(page.getByTestId("bt-compare")).toHaveAttribute("data-mode", "sectors");
   const sector = table.locator("tbody tr", { hasText: "Биржа" }).first();
   expect((await sector.locator("td").allInnerTexts()).map(plain).slice(0, 2)).toEqual(alone);
+  for (const row of await table.locator("tbody tr").all()) {
+    const said = Number(/(\d+) бумаг/.exec(plain(await row.locator("th small").innerText()))[1]);
+    await row.getByRole("button").first().click();
+    const members = table.locator("tr.is-member");
+    // Shares without a result are listed too, but take no part in the industry's own.
+    const tested = await members.filter({ hasNot: page.locator("td.is-text") }).count();
+    expect(said).toBe(tested || await members.count());
+    await row.getByRole("button").first().click();
+    await expect(members).toHaveCount(0);
+  }
 
   await page.getByRole("button", { name: "Бумаги", exact: true }).click();
   await table.locator("tbody tr", { hasText: "URTS" }).getByRole("button").first().click();
@@ -137,6 +168,7 @@ test("what did not load for the comparison is said, with a way to ask again", as
 test("one row is current: a saved strategy with changed rules is not", async ({ page }) => {
   await backtestApi(page);
   await openBacktest(page, "?t=HMKB&per=3y&s=trsi");
+  await openSettings(page, "rules");
   await page.getByTestId("bt-save").click();
   await page.getByLabel("Название стратегии").fill("Моя");
   await page.keyboard.press("Enter");
@@ -144,10 +176,10 @@ test("one row is current: a saved strategy with changed rules is not", async ({ 
   const current = page.getByTestId("bt-compare").locator("tr.is-current");
   await expect(current).toHaveCount(1);
   await expect(current).toHaveAttribute("data-row", /^my:/);
-  await page.locator('[data-section="risk"] h2 button').click();
+  await openSettings(page, "risk");
   await page.getByTestId("bt-stop").fill("7");
   await expect(current, "the ready strategy with this stop").toHaveAttribute("data-row", "trsi");
-  await page.locator('[data-section="rules"] h2 button').click();
+  await openSettings(page, "rules");
   await page.getByTestId("bt-rule-buy-1").locator(".bt-rule-line").click();
   await page.getByTestId("bt-rule-buy-1").getByRole("button", { name: "Удалить" }).click();
   await expect(current).toHaveAttribute("data-row", "current");
@@ -173,7 +205,7 @@ test("the star is on a cell with trades, and a grid without any says so", async 
   await expect(star).toHaveAttribute("title", /сделок [1-9]/);
   await expect(page.getByTestId("bt-opt-best")).toContainText("★ лучшая клетка");
   // A capital too small for one share buys nothing anywhere.
-  await page.locator('[data-section="account"] h2 button').click();
+  await openSettings(page, "account");
   await page.getByTestId("bt-capital").fill("1000");
   await expect(page.getByTestId("bt-opt-best")).toHaveText("Ни в одной клетке нет сделок — лучшей нет.");
   await expect(star).toHaveCount(0);

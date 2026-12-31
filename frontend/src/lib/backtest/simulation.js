@@ -88,6 +88,19 @@ function reservedBy(state, order) {
   return value + charge({}, state.day, value, state.account);
 }
 
+/** Of the money free on `on`, what is already in orders. */
+const moneyOrdered = (state, free) => Math.min(Math.max(0, free), state.orders.reduce((sum, order) => sum + reservedBy(state, order), 0));
+
+/** Shares the reader's own orders will sell. A stop and a take guard the position, they do not keep it from being sold. */
+function sharesOrdered({ orders, quantity, bars }) {
+  let left = quantity;
+  for (const order of orders.filter(({ side, pair }) => side === "sell" && !pair)) {
+    const taken = order.rest ?? (order.unit === "pct" ? Math.max(1, Math.floor((left * order.amount) / 100 + 1e-9)) : order.unit === "sum" ? Math.floor(order.amount / (order.price || last(bars).close)) : order.amount);
+    left -= Math.min(left, taken);
+  }
+  return quantity - left;
+}
+
 /** Money an order may take on the day it fills: all but what the other purchases were given. One kept from before that was counted takes what there is. */
 const freeFor = (state, order) => (order.money == null ? spendable(state)
   : Math.max(0, state.orders.reduce((left, other) => (other === order || other.side !== "buy" ? left : left - (other.money || 0)), spendable(state))));
@@ -296,11 +309,14 @@ export function finish(state) {
 const ERRORS = {
   over: copy("Симуляция окончена", "Simulyatsiya tugadi", "The simulation is over"),
   nothing: copy("Нет бумаг для продажи", "Sotish uchun qog‘oz yo‘q", "There are no shares to sell"),
-  price: copy("Укажите цену", "Narxni kiriting", "Enter a price"),
-  rsi: copy("Укажите RSI от 1 до 99", "RSI ni 1 dan 99 gacha kiriting", "Enter an RSI from 1 to 99"),
-  amount: copy("Укажите количество", "Miqdorni kiriting", "Enter an amount"),
+  listed: copy("Все бумаги уже в заявках", "Hamma qog‘oz buyurtmalarda", "All the shares are already in orders"),
+  price: copy("Укажите цену больше нуля", "Noldan katta narx kiriting", "Enter a price above zero"),
+  rsi: copy("RSI от 1 до 99", "RSI 1 dan 99 gacha", "RSI from 1 to 99"),
+  amount: copy("Укажите количество больше нуля", "Noldan katta miqdor kiriting", "Enter an amount above zero"),
   bracket: copy("Укажите стоп-лосс или тейк-профит", "Stop-loss yoki teyk-profitni kiriting", "Enter a stop-loss or a take-profit"),
   money: copy("Не хватает денег", "Pul yetarli emas", "Not enough money"),
+  ordered: copy("Все деньги уже в заявках", "Hamma pul buyurtmalarda", "All the money is already in orders"),
+  spare: (count) => copy(`Свободно ${numberText(count, "ru", 0)} шт`, `Bo‘sh: ${numberText(count, "uz", 0)} dona`, `${numberText(count, "en", 0)} shares are free`),
   // Rounded up: that much does buy one.
   tiny: (cost) => {
     const scale = cost < 20 ? 1e4 : 1, sum = (lang) => numberText(Math.ceil(cost * scale - 1e-6) / scale, lang, 4);
@@ -311,14 +327,18 @@ const ERRORS = {
 /** What one share costs with its fee. */
 const costOfOne = (state, price) => price + charge({}, state.day, price, state.account);
 
-function errorOf(state, { side, type, price, rsi: level, unit, amount, bracket }, quantity, spend, free, one) {
+/** `one`: what a share costs with its fee; `free`, `shares`: what is in no order yet; `waiting`: the money that is. */
+function errorOf(state, { side, type, price, rsi: level, unit, amount, bracket }, { quantity, asked, spend, free, waiting, shares, one }) {
   if (state.over) return "over";
   if (side === "sell" && !state.quantity) return "nothing";
+  if (side === "sell" && !shares) return "listed";
+  if (side === "buy" && waiting > 0 && free < one && free + waiting >= one) return "ordered";
   const priced = type === "limit" || type === "stop";
   if (priced && !(price > 0)) return "price";
   if (type === "rsi" && !(level >= 1 && level <= 99)) return "rsi";
   if (!(amount > 0)) return "amount";
   if (quantity < 1) return side === "sell" || (unit === "shares" && amount < 1) ? "amount" : free >= one ? "tiny" : "money";
+  if (side === "sell" && asked > shares) return "spare";
   if (side === "buy" && bracket && !(bracket.stop > 0 || bracket.take > 0)) return "bracket";
   // A purchase at the market takes what the money allows; one at a price must be affordable in full.
   return priced && side === "buy" && spend > free + 1e-6 ? "money" : null;
@@ -337,20 +357,21 @@ export function preview(state, ticket) {
   const met = priced && (waitsForRise(ticket) ? today.close >= ticket.price : today.close <= ticket.price), slips = ticket.type !== "limit" && slip > 0;
   const price = (priced && !met ? ticket.price : today.close) * (slips ? (buying ? 1 + slip : 1 - slip) : 1);
   const all = spendable(state, state.day + 1);   // the order can fill tomorrow at the earliest
-  const waiting = Math.min(Math.max(0, all), state.orders.reduce((sum, order) => sum + reservedBy(state, order), 0)), free = all - waiting;
-  const asked = ticket.amount > 0 ? sharesOf(state, ticket, price, free) : 0;
+  const waiting = moneyOrdered(state, all), free = all - waiting, shares = state.quantity - sharesOrdered(state);
+  const asked = ticket.amount > 0 ? sharesOf({ ...state, quantity: shares }, ticket, price, free) : 0;
   const most = buying && !priced ? affordable(free, price, {}, state.day, state.account) : Infinity;
-  const quantity = buying ? Math.min(asked, most) : Math.min(asked, state.quantity);
+  const quantity = buying ? Math.min(asked, most) : Math.min(asked, shares);
   const capped = quantity > 0 && Number.isFinite(most) && (asked > most || (ticket.unit === "sum" && ticket.amount > free + 1e-6));
   const gross = quantity * price;
   const fee = quantity ? charge({}, state.day, gross, state.account) : 0;
-  const one = costOfOne(state, price), error = errorOf(state, ticket, quantity, gross + fee, free, one);
+  const one = costOfOne(state, price), error = errorOf(state, ticket, { quantity, asked, spend: gross + fee, free, waiting, shares, one });
+  const text = error === "tiny" ? ERRORS.tiny(one) : error === "spare" ? ERRORS.spare(shares) : ERRORS[error];
   const cost = state.average * quantity;
   return {
-    price, met, slips, capped, quantity, gross, fee, error: error && { code: error, text: error === "tiny" ? ERRORS.tiny(one) : ERRORS[error] },
+    price, met, slips, capped, quantity, gross, fee, error: error && { code: error, text },
     days: state.account.liquidity && quantity ? daysToSell({ amount: gross, turnover: today.typical, participationPct: state.account.share * 100 }) : null,
     ...(buying ? { free, waiting, spend: gross + fee, cashAfter: Math.max(0, free - gross - fee) }
-      : { receive: gross - fee, pnl: gross - fee - cost, pnlPct: cost ? ((gross - fee - cost) / cost) * 100 : 0, left: state.quantity - quantity }),
+      : { shares, receive: gross - fee, pnl: gross - fee - cost, pnlPct: cost ? ((gross - fee - cost) / cost) * 100 : 0, left: state.quantity - quantity }),
   };
 }
 
@@ -358,7 +379,10 @@ export function preview(state, ticket) {
 export function place(state, ticket) {
   const { error, capped, quantity, free, spend } = preview(state, ticket);
   if (error) return state;
-  const { side, type, price, above, rsi: level, unit, bracket } = ticket, amount = capped && unit === "shares" && type === "market" ? quantity : ticket.amount;
+  const { side, type, price, above, rsi: level, bracket } = ticket;
+  // A part of what other sales leave is told in shares: when it fills they may still be waiting.
+  const part = side === "sell" && ticket.unit === "pct" && sharesOrdered(state) > 0, unit = part ? "shares" : ticket.unit;
+  const amount = part || (capped && unit === "shares" && type === "market") ? quantity : ticket.amount;
   const order = { id: state.nextId, side, type, unit, amount: unit === "pct" ? Math.min(amount, 100) : amount,
     ...(type === "limit" || type === "stop" ? { price } : null), ...(type === "rsi" ? { above, rsi: level } : null), ...(side === "buy" && bracket ? { bracket } : null) };
   if (side === "buy") order.money = unit === "shares" ? spend : budgetOf(order, free);
@@ -374,12 +398,13 @@ export function cancel(state, id) {
   return { ...state, orders: left.map((order) => (found.pair && order.guarded?.pair === found.pair ? { ...order, bracket: null } : order)), effects: [] };
 }
 
-/** The plaques: capital, money, position, and buy and hold since the start, with costs and dividends as the reader's. */
+/** The plaques: capital, money (`free` of orders and `ordered`), position, and buy and hold since the start, with costs and dividends as the reader's. */
 export function standing(state) {
   const { close } = last(state.bars);
-  const capital = capitalOf(state);
+  const capital = capitalOf(state), money = spendable(state), ordered = moneyOrdered(state, money);
   return {
-    capital, changePct: (capital / state.account.capital - 1) * 100, cash: state.cash, spendable: spendable(state), invested: state.quantity * close,
+    ordered, free: money - ordered,
+    capital, changePct: (capital / state.account.capital - 1) * 100, cash: state.cash, spendable: money, invested: state.quantity * close,
     profitPct: state.quantity ? (close / state.average - 1) * 100 : 0, profit: state.quantity * (close - state.average),
     fixed: state.realized + state.dividends, buyHoldPct: (capitalOf(holderOf(state)) / state.account.capital - 1) * 100,
   };
@@ -390,4 +415,21 @@ export function goal(state, percent = 25) {
   const target = (state.account.capital * percent) / 100;
   const earned = state.realized + state.dividends;
   return { earned, target, pct: (earned / target) * 100, reached: earned >= target };
+}
+
+/** The account at every close since the start, from what was traded: { values, maxFallPct }. */
+export function courseOf({ account, bars, start, trades }) {
+  let cash = account.capital, quantity = 0, at = 0, high = cash, maxFallPct = 0;
+  const values = bars.slice(start).map(({ close }, day) => {
+    for (; at < trades.length && trades[at].day <= day; at += 1) {
+      const { side, quantity: count, price, fee, pnl } = trades[at];
+      if (side === "dividend") cash += pnl;
+      else { const way = side === "buy" ? 1 : -1; quantity += way * count; cash -= way * count * price + fee; }
+    }
+    const value = cash + quantity * close;
+    high = Math.max(high, value);
+    maxFallPct = Math.min(maxFallPct, (value / high - 1) * 100);
+    return value;
+  });
+  return { values, maxFallPct };
 }

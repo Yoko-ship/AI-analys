@@ -24,17 +24,47 @@ const HOLD_CANDLES = copy("Держать до, свечей", "Ushlab turish, s
 const LANGS = ["ru", "uz", "en"];
 const inEach = (write) => copy(...LANGS.map(write));
 
-function ruleParameters(strategy) {
-  return ["buy", "sell"].flatMap((side) => (strategy[side] || []).flatMap((rule, index) => ["left", "right"].flatMap((where) => {
-    const operand = rule[where];
-    const id = `${side}.${index}.${where}`;
-    if (operand.id === "num") {
-      return [{ id: `${id}.value`, value: operand.value, number: true,
-        text: inEach((lang) => `${say(SIDES[side], lang)}: ${operandText(rule.left, lang)} ${say(OPERATORS[rule.op], lang)} … (${say(copy("число", "son", "number"), lang)})`) }];
+// Lines of one indicator are set up once: a MACD and its signal have the same two lengths (`common`).
+const MACD = { id: "macd", name: copy("MACD", "MACD", "MACD"), common: ["f", "s"] };
+const BANDS = { id: "bands", name: copy("Боллинджер", "Bollinjer", "Bollinger"), common: ["n"] };
+const FAMILIES = { macd: MACD, macds: MACD, bbu: BANDS, bbm: BANDS, bbl: BANDS };
+
+const placesOf = (strategy) => ["buy", "sell"].flatMap((side) => (strategy[side] || []).flatMap((rule, index) => ["left", "right"].map((where) => ({ side, index, where, rule, operand: rule[where] }))));
+
+/**
+ * The settings of the rules: [{ id, operand, param, places: [{ side, index, where }] }]. The same setting of
+ * an indicator in several conditions is one, named by its first place; the two sides of a
+ * condition are never one, or it would compare a line with itself. A number belongs to its condition.
+ */
+function settingsOf(strategy) {
+  const settings = new Map();
+  for (const { side, index, where, rule, operand } of placesOf(strategy)) {
+    const place = { side, index, where }, at = `${side}.${index}.${where}`;
+    if (operand.id === "num") { settings.set(at, { id: `${at}.value`, operand, rule, param: null, places: [place] }); continue; }
+    const { params } = INDICATORS[operand.id], family = FAMILIES[operand.id], values = operand.params;
+    const itself = rule.left.id === rule.right.id && params.every(({ key }) => rule.left.params[key] === rule.right.params[key]);
+    const line = [family?.id || operand.id, ...(family?.common || params.map(({ key }) => key)).map((key) => values[key]), itself ? where : ""].join("|");
+    for (const param of params) {
+      const key = `${line}|${param.key}|${values[param.key]}`;
+      if (settings.has(key)) settings.get(key).places.push(place);
+      else settings.set(key, { id: `${at}.${param.key}`, operand, rule, param, places: [place] });
     }
-    return INDICATORS[operand.id].params.map(({ key, name, min, max, step }) => ({ id: `${id}.${key}`, value: operand.params[key], min, max, step,
-      text: inEach((lang) => `${say(SIDES[side], lang)}: ${say(INDICATORS[operand.id].short, lang)} — ${say(name, lang)}`) }));
-  })));
+  }
+  return [...settings.values()];
+}
+
+function ruleParameters(strategy, like) {
+  return settingsOf(like).map(({ id, operand, rule, param, places }) => {
+    const [{ side, index, where }] = places, now = strategy[side][index][where];
+    if (!param) {
+      return { id, value: now.value, number: true,
+        text: inEach((lang) => `${say(SIDES[side], lang)}: ${operandText(strategy[side][index].left, lang)} ${say(OPERATORS[rule.op], lang)} … (${say(copy("число", "son", "number"), lang)})`) };
+    }
+    const { key, name, min, max, step } = param, everywhere = places.some((place) => place.side !== side);
+    const indicator = FAMILIES[operand.id]?.name || INDICATORS[operand.id].short;
+    return { id, value: now.params[key], min, max, step,
+      text: inEach((lang) => `${everywhere ? "" : `${say(SIDES[side], lang)}: `}${say(indicator, lang)} — ${say(name, lang)}`) };
+  });
 }
 
 const CONDITION = copy("условие", "shart", "condition");
@@ -60,8 +90,11 @@ function distinct(list) {
   return list.map((one, i) => ({ ...one, text: inEach((lang) => texts[lang][i]) }));
 }
 
-/** What can be searched in a strategy on an interval: [{ id, text, value, … }], no two texts alike. */
-export const parameters = (strategy, interval = "D") => distinct([...ruleParameters(strategy), ...Object.entries(RISKS).map(([id, { text }]) => (
+/**
+ * What can be searched in a strategy on an interval: [{ id, text, value, … }], no two texts alike.
+ * `like`: the strategy whose settings these are, when a value changed since could make two of them look like one.
+ */
+export const parameters = (strategy, interval = "D", like = strategy) => distinct([...ruleParameters(strategy, like), ...Object.entries(RISKS).map(([id, { text }]) => (
   { id, text: id === "maxHold" && intervalMinutes(interval) ? HOLD_CANDLES : text, value: strategy[id] || 0, risk: true }))]);
 
 const GRID = 8;
@@ -94,15 +127,18 @@ export function rangeFor(parameter) {
   return [...new Set(around([...new Set(values)].sort((a, b) => a - b), parameter.value))];
 }
 
-/** A copy of the strategy with one parameter changed. */
-export function applyParameter(strategy, id, value) {
-  const changed = structuredClone(strategy);
-  const path = id.split(".");
-  if (path.length === 1) return { ...changed, [id]: value };
-  const [side, index, where, key] = path;
-  const operand = changed[side][index][where];
-  if (key === "value") operand.value = value;
-  else operand.params[key] = value;
+/** A copy of the strategy with these parameters changed, { id: value }, each in every condition it is in; `like` as in `parameters`. */
+export function applyParameters(strategy, values, like = strategy) {
+  const changed = structuredClone(strategy), settings = new Map(settingsOf(like).map((setting) => [setting.id, setting]));
+  for (const [id, value] of Object.entries(values)) {
+    const setting = settings.get(id);
+    if (!setting) { changed[id] = value; continue; }
+    for (const { side, index, where } of setting.places) {
+      const operand = changed[side][index][where];
+      if (setting.param) operand.params[setting.param.key] = value;
+      else operand.value = value;
+    }
+  }
   return changed;
 }
 
@@ -116,7 +152,7 @@ export function optimize({ x, y, goal = "netPct", ...input }) {
   const xs = rangeFor(known.get(x));
   const ys = rangeFor(known.get(y));
   const cells = ys.flatMap((b) => xs.map((a) => {
-    const strategy = applyParameter(applyParameter(input.strategy, x, a), y, b);
+    const strategy = applyParameters(input.strategy, { [x]: a, [y]: b });
     const stats = statistics(simulate({ ...input, strategy }), { capital: input.account.capital, interval: input.set.interval });
     return { x: a, y: b, value: stats[goal], netPct: stats.netPct, maxDrawdownPct: stats.maxDrawdownPct, trades: stats.trades,
       current: a === known.get(x).value && b === known.get(y).value };

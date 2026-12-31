@@ -30,11 +30,11 @@ function priceLines({ set, strategy, shown, context }, times, lang) {
   });
 }
 
-function volumePane({ set, strategy, context }, times, pane, lang) {
+function volumePane({ set, strategy, context, within }, times, pane, lang) {
   const format = customFormat((value) => amount(value, lang), 1);
   const averages = usedBy(strategy).vol.filter(({ id }) => id === "vsma");
   return [
-    { key: "volume", kind: "histogram", pane, data: set.bars.map((bar, i) => ({ time: times[i], value: bar.volume, color: toneFill(bar.close >= bar.open ? 1 : -1, 0.5) })),
+    { key: "volume", kind: "histogram", pane, data: set.bars.map((bar, i) => ({ time: times[i], value: bar.volume, color: toneFill(bar.close >= bar.open ? 1 : -1, i < within[0] || i > within[1] ? 0.18 : 0.5) })),
       options: { priceLineVisible: false, lastValueVisible: false, priceFormat: format }, scale: { scaleMargins: { top: 0.2, bottom: 0 } } },
     ...(averages.length ? averages : [of("vsma")]).map((operand) => line(`volume:${operand.params.n}`, times, series(set, operand, context), AVERAGE, { pane, format })),
   ];
@@ -53,32 +53,54 @@ function linePane({ set, strategy, context }, key, times, pane, lang) {
   }));
 }
 
-/** Arrows of the trades: a purchase under its candle, a sale over it with the result. */
-export function tradeMarkers(trades, times, copy, lang) {
+const FAINT = 0.28, MOST_LABELS = 40;
+/**
+ * Arrows of the trades: a purchase under its candle, a sale over it with the result. `selected`,
+ * a trade of these, leaves the others faint and without words.
+ */
+export function tradeMarkers(trades, times, copy, lang, selected = null) {
   const markers = [];
   const bought = new Set();
   for (const trade of trades) {
     // A part sold has a row of its own; the purchase was one.
-    if (!bought.has(trade.entryIndex)) markers.push({ time: times[trade.entryIndex], position: "belowBar", shape: "arrowUp", color: UP, text: "" });
+    const faint = Boolean(selected) && trade !== selected && trade.entryIndex !== selected.entryIndex, aside = Boolean(selected) && trade !== selected;
+    if (!bought.has(trade.entryIndex)) markers.push({ time: times[trade.entryIndex], position: "belowBar", shape: "arrowUp", color: faint ? toneFill(1, FAINT) : UP, text: "" });
     bought.add(trade.entryIndex);
     const lead = trade.part ? "½ " : copy.marker[trade.reason] ? `${copy.marker[trade.reason]} ` : "";
-    markers.push({ time: times[trade.exitIndex], position: "aboveBar", shape: "arrowDown", color: trade.pnl > 0 ? UP : DOWN, text: lead + percent(trade.pnlPct, lang) });
+    markers.push({ time: times[trade.exitIndex], position: "aboveBar", shape: "arrowDown", color: aside ? toneFill(trade.pnl > 0 ? 1 : -1, FAINT) : trade.pnl > 0 ? UP : DOWN, text: aside ? "" : lead + percent(trade.pnlPct, lang) });
   }
   return markers.sort((a, b) => a.time - b.time);
 }
 
-/** { spec, legend: [{ name, color }], paneHeights } for the period's candles. */
-export function priceSpec({ set, strategy, shown, trades, context, copy, lang }) {
-  const times = set.bars.map((bar) => bar.time), input = { set, strategy, shown, context };
+/** The time a trade was open, pale under the candles, and the way from its entry to its exit. */
+function tradeAreas(trades, times, selected) {
+  const boxes = trades.map((trade) => ({ from: times[trade.entryIndex], to: times[trade.exitIndex], high: Math.max(trade.entryPrice, trade.exitPrice), low: Math.min(trade.entryPrice, trade.exitPrice), least: 2,
+    fill: toneFill(trade.pnl > 0 ? 1 : -1, !selected ? 0.16 : trade === selected ? 0.26 : 0.05) }));
+  const segments = trades.map((trade) => ({ from: { time: times[trade.entryIndex], value: trade.entryPrice }, to: { time: times[trade.exitIndex], value: trade.exitPrice }, dash: [4, 4], width: 1,
+    color: toneFill(trade.pnl > 0 ? 1 : -1, !selected || trade === selected ? 0.9 : 0.2) }));
+  return { boxes, segments };
+}
+
+const PALE = 0.3;
+/** A candle outside the dates of the test: there to be seen, and not counted. */
+const paleCandle = (bar) => { const color = toneFill(bar.close >= bar.open ? 1 : -1, PALE); return { color, borderColor: color, wickColor: color }; };
+
+/**
+ * { spec, legend: [{ name, color }], panesHeight } for every candle there is, those outside the period pale.
+ * `trades` count their candles from the first of the period; `tradesShown` false leaves the candles alone.
+ */
+export function priceSpec({ set: own, strategy, shown, trades: made, tradesShown = true, selected = null, context, copy, lang }) {
+  const { all, offset } = own, last = offset + own.bars.length - 1, set = { ...own, full: all, bars: all, offset: 0 }, trades = tradesShown ? made : [];
+  const times = set.bars.map((bar) => bar.time), inside = times.slice(offset), input = { set, strategy, shown, context, within: [offset, last] };
   const overlays = priceLines(input, times, lang), keys = panesOf(shown);
   const panes = keys.map((key) => ({ height: PANE_HEIGHT[key], title: copy.indicators[key] }));
   return {
     spec: {
       main: "price", panes, hourly: Boolean(intervalMinutes(set.interval)),
       series: [
-        { key: "price", kind: "candle", data: set.bars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })),
+        { key: "price", kind: "candle", data: set.bars.map((bar, i) => ({ time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close, ...(i < offset || i > last ? paleCandle(bar) : null) })),
           options: { upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceFormat: aboveZero(priceFormatFor(set.bars.at(-1)?.close, lang)), priceLineVisible: false },
-          markers: tradeMarkers(trades, times, copy, lang), spreadLabels: true, scale: { scaleMargins: { top: 0.12, bottom: 0.14 } } },
+          markers: tradeMarkers(trades, inside, copy, lang, selected), ...tradeAreas(trades, inside, selected), spreadLabels: { outlined: true, most: MOST_LABELS }, scale: { scaleMargins: { top: 0.12, bottom: 0.14 } } },
         ...overlays.map((overlay) => overlay.series),
         ...keys.flatMap((key, i) => (key === "vol" ? volumePane(input, times, i + 1, lang) : linePane(input, key, times, i + 1, lang))),
       ],
