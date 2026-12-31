@@ -9,7 +9,8 @@ import { setLang } from '../frontend/src/features/catalog/issuer/i18n.js';
 // ISSUER_VIEWS: payloads of every issuer, for a check on live data; else the browser fixture's six.
 const file = process.env.ISSUER_VIEWS && existsSync(process.env.ISSUER_VIEWS) ? process.env.ISSUER_VIEWS : 'tests/fixtures/catalog_issuer_payloads.json';
 const raw = JSON.parse(readFileSync(file, 'utf8'));
-const views = Object.entries(raw.view?.UZS || raw).map(([t, v]) => [t, v.view || v]).filter(([, v]) => v?.grid);
+const madeUp = file.endsWith('catalog_issuer_payloads.json') ? JSON.parse(readFileSync('tests/fixtures/catalog_made_up_payloads.json', 'utf8')).view.UZS : {};
+const views = Object.entries({ ...(raw.view?.UZS || raw), ...madeUp }).map(([t, v]) => [t, v.view || v]).filter(([, v]) => v?.grid);
 const codes = kind => (kind === 'bank' ? BMX : MX).flatMap(g => g[1]).filter(([k]) => !['pe', 'pb', 'dy'].includes(k));
 
 test('every empty or marked cell says why, in words, in every language', () => {
@@ -131,7 +132,7 @@ test('an empty figure of the last full year blames that year, not the newer bala
   const twelve = { end: '2026-09-30', base: { kind: 'last_year', year: 2022, end: '2022-12-31' }, metrics: { nm: { value: null, status: 'no_data', marks: ['no_data'] } } };
   const co = cbsk({ twelve, dq: [], bad: {}, held: { F2270: [2, 3] }, lines: { ...cbsk().d, F2270: [1, 2, null, null] }, hist: [{}, {}, {}, {}] });
   assert.match(whyMissing(co, 'nm', 3), /^Строки отчёта за 2022 /);
-  assert.match(whyMissing(co, 'cr', 3), /9 мес\. 2026/, 'a figure of the balance still names the balance');
+  assert.match(whyMissing(co, 'er', 3), /9 мес\. 2026/, 'a figure of the balance still names the balance');
   assert.equal(whyMissing(co, 'rg', 3), 'Не с чем сравнить: выручки за 9 мес. 2025 у нас нет', 'growth keeps its own words');
 });
 

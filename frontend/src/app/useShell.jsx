@@ -10,6 +10,7 @@ import { ct } from "../features/research/index.js";
 import { patternName } from "../lib/patterns.js";
 import { newsAlertText } from "../lib/newsAlert.js";
 import { DisclaimerNote } from "../shared/DisclaimerNote.jsx";
+import { LEGAL, LegalLink } from "../features/legal/index.js";
 import { RatingPrompt } from "../features/feedback/index.js";
 import { ToastStack, UndoToast } from "./toasts.jsx";
 import { CreateMenu } from "./CreateMenu.jsx";
@@ -508,6 +509,11 @@ export function useShell({ session: sessionModule, preferences: preferencesModul
 
         {activeView !== "main" && <footer className="app-footer">
           <DisclaimerNote language={language} variant="footer" />
+          <nav className="app-legal-links" aria-label={LEGAL.privacy[language]?.title || LEGAL.privacy.ru.title}>
+            {["privacy", "accountDeletion"].map((view) => (
+              <LegalLink key={view} view={view} language={language} onOpen={setActiveView}>{(LEGAL[view][language] || LEGAL[view].ru).title}</LegalLink>
+            ))}
+          </nav>
           {(activeView === "company" || activeView === "chart") && (
             <small className="app-chart-attribution">
               <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">

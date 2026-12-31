@@ -4,6 +4,7 @@
  * The statuses are the server's; this module only words them.
  */
 import { markLabel, markNote, markReasons, marksOf, periodLabel, periodShort, statusOf } from '../../../lib/metricMarks.js';
+import { COEF, coefPeer } from './coefficients.js';
 import { lang, t } from './i18n.js';
 import { BANK_ROWS, LABEL, axisLabel, badBal, balanceDiffers, balanceUnsound, bankValue, dqText, fmtRatio, history, money, unitText, whyFiled } from './model.js';
 
@@ -14,7 +15,7 @@ export const metricAxis = (co, i, narrow = false) => isTwelve(co, i) ? periodSho
 /** The period of an indicator in full: «12 мес. до сентября 2026», «за 2025 год», «2024». */
 export const metricPeriod = (co, i) => isTwelve(co, i) ? periodLabel(co.twelve.base, lang()) || co.grid.short[i] : co.grid.short[i];
 /** Struck on the last balance alone: they stand on its date, not on the twelve months. */
-const BALANCE = new Set(['de', 'er', 'cr', 'res', 'iea', 'ldr', 'dsh', 'tdsh', 'liq']);
+const BALANCE = new Set(['de', 'er', 'res', 'iea', 'ldr', 'dsh', 'tdsh', 'liq']);
 /** Whether the balance is newer than the issuer's profit: of its last full year, or of no year at all (no twelve months to assemble). */
 export const isFallback = (co, i) => isTwelve(co, i) && co.twelve.base?.kind !== 'ttm' && co.twelve.base?.end !== co.twelve.end;
 const balanceDay = co => ({ kind: 'date', end: co.twelve.end });
@@ -47,7 +48,7 @@ export const markOf = (co, k, i) => {
 // The filed lines an indicator is struck on, the first missing one is the reason.
 const FROM = {
   industry: { rg: ['F2010'], gm: ['F2010', 'F2030'], om: ['F2010', 'F2100'], nm: ['F2010', 'F2270'], roe: ['F2270', 'F1480'], roa: ['F2270', 'F1400'],
-    de: ['F1770', 'F1480'], er: ['F1480', 'F1400'], cr: ['F1390', 'F1600'], ic: ['F2100', 'F2180'], at: ['F2010', 'F1400'] },
+    de: ['F1770', 'F1480'], er: ['F1480', 'F1400'], ic: ['F2100', 'F2180'], at: ['F2010', 'F1400'] },
   bank: { nim: ['II', 'IE'], yiea: ['II'], yl: ['IL', 'NL'], cof: ['IE', 'L'], spr: ['IL', 'IE'], nis: ['NI', 'NE', 'II', 'IE'], cir: ['OPX', 'II', 'IE', 'NI', 'NE'], roe: ['NP', 'E'], roa: ['NP', 'A'],
     cor: ['PR', 'NL'], res: ['RES'], de: ['L', 'E'], iea: ['A'], ldr: ['NL', 'DEP'], dsh: ['DEP', 'L'], tdsh: ['TD', 'DEP'], er: ['E', 'A'], liq: ['CASH', 'CBU', 'IB', 'A'], lg: ['NL'], dg: ['DEP'] },
 };
@@ -196,6 +197,7 @@ export function metricCell(co, k, i, unit) {
 /** A peer's figure: {text, words, note, title}; `marks` are the comparison's own ({value, status, year?}),
  * `year` the full year a figure is of where the twelve months give none (EBITDA). */
 export function peerCell(row, k, format, dash) {
+  if (COEF[k]) return coefPeer(row, k, format, dash);
   const m = row.marks?.[k];
   if (!m) return { text: format(row[k]), title: row[k] == null ? dash : undefined, note: null, words: null };
   if (m.year && m.value != null && m.status !== 'sound_year') return { text: format(m.value), note: periodLabel({ kind: 'last_year', year: m.year }, lang()), words: null,

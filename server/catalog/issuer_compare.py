@@ -8,7 +8,11 @@ this module returns the «Коэффициенты» heat map and percentiles, t
 comparison groups (the issuer's sector, and everyone), so switching the group
 or the year on the page asks the server nothing.
 
-Market multiples (P/E, P/B, dividend yield, E/P, five-year growth) come from
+The coefficients of the issuer's type of company (server.catalog.coefficients)
+stand beside them; a figure of theirs is ranked among companies of the same
+type only, since the others are not struck by the same lines.
+
+Market multiples (P/E, P/B, P/S, EV/EBITDA, dividend yield) come from
 the terminal screener and are today's: they stand beside the issuer's latest
 period only (`live`), because today's price says nothing of an earlier year and
 the share count of that date is not kept.
@@ -23,13 +27,14 @@ from typing import Any
 
 from datetime import date, timedelta
 
-from server.catalog import issuer_model as m
+from server.catalog import coefficients, issuer_model as m
+from server.terminal.cbu import ranked_banks
 from unified import status
 
 # (key, unit, direction): direction 1 = higher is better.
 MX = (('rg', '%', 1), ('gm', '%', 1), ('om', '%', 1), ('nm', '%', 1), ('roe', '%', 1), ('roa', '%', 1),
-      ('de', '×', -1), ('er', '%', 1), ('cr', '×', 1), ('ic', '×', 1), ('at', '×', 1), ('pe', '×', -1), ('pb', '×', -1), ('dy', '%', 1))
-SM = (('rg', 1), ('gm', 1), ('om', 1), ('nm', 1), ('roe', 1), ('roa', 1), ('de', -1), ('er', 1), ('cr', 1), ('ic', 1), ('at', 1))
+      ('de', '×', -1), ('er', '%', 1), ('ic', '×', 1), ('at', '×', 1), ('pe', '×', -1), ('pb', '×', -1), ('dy', '%', 1))
+SM = (('rg', 1), ('gm', 1), ('om', 1), ('nm', 1), ('roe', 1), ('roa', 1), ('de', -1), ('er', 1), ('clq', 1), ('ic', 1), ('at', 1))
 BMX = (('lg', '%', 1), ('dg', '%', 1), ('nim', '%', 1), ('yiea', '%', 1), ('yl', '%', 1), ('cof', '%', -1), ('spr', 'п.п.', 1),
        ('nis', '%', 1), ('cir', '%', -1), ('roe', '%', 1), ('roa', '%', 1), ('cor', '%', -1), ('res', '%', -1), ('iea', '%', 1),
        ('ldr', '%', -1), ('dsh', '%', 1), ('tdsh', '%', 1), ('er', '%', 1), ('liq', '%', 1), ('pe', '×', -1), ('pb', '×', -1), ('dy', '%', 1))
@@ -39,19 +44,20 @@ MARKET = frozenset({'pe', 'pb', 'dy'})
 # Growth since the previous year end: a year-to-date figure covers fewer months
 # than a year and is not annualised, so it is shown but never judged against
 # whole years (heat, usual level, trend, own percentile).
-PART_YEAR = frozenset({'lg', 'dg'})
+PART_YEAR = frozenset({'lg', 'dg'}) | coefficients.SINCE_JANUARY
 # The same of revenue: months against the same months of last year. The history
 # draws it; every comparison stays with whole years (`WHOLE_YEAR`).
 PART_REVENUE = 'rg'
 # Amounts that are not ratios: never part of a ratio heat map row.
 AMOUNTS = frozenset({'A', 'NL', 'DEP', 'E', 'NP', 'as', 'rev', 'gp', 'op', 'np', 'eq'})
-MONEY = frozenset({'rev', 'gp', 'op', 'np', 'eq', 'as', 'ebitda', 'A', 'NL', 'DEP', 'E', 'NP', 'HL', 'CL', 'HD', 'CD'})
-FLOW_MONEY = frozenset({'rev', 'gp', 'op', 'np', 'ebitda', 'NP'})
+MONEY = frozenset({'rev', 'gp', 'op', 'np', 'eq', 'as', 'ebitda', 'A', 'NL', 'DEP', 'E', 'NP', 'HL', 'CL', 'HD', 'CD'}) | coefficients.MONEY
+FLOW_MONEY = frozenset({'rev', 'gp', 'op', 'np', 'ebitda', 'NP'}) | coefficients.MONEY_FLOW
 # An enterprise's sums the twelve-month record holds under the same names.
 TWELVE_SUMS = ('rev', 'gp', 'op', 'np')
-RV_COLUMNS = ('rev', 'gp', 'op', 'ebitda', 'np', 'gm', 'om', 'em', 'nm', 'rg', 'eq', 'as', 'roe', 'roa', 'de', 'cr', 'pe', 'pb', 'ep', 'dy', 'cagr')
+RV_COLUMNS = ('rev', 'ebitda', 'np', 'gm', 'om', 'em', 'nm', 'rg', 'eq', 'as', 'roe', 'roa', 'de', 'ic', 'at', 'pe', 'pb', 'dy',
+              *dict.fromkeys(k for name, keys in coefficients.KEYS.items() if name != 'bank' for k, *_ in keys))
 BANK_RV_COLUMNS = ('as', 'NL', 'DEP', 'E', 'NP', 'lg', 'roe', 'roa', 'nim', 'yiea', 'spr', 'cir', 'nis', 'cor', 'res', 'ldr', 'dsh',
-                   'tdsh', 'iea', 'er', 'liq', 'pe', 'pb', 'dy', 'npl', 'HL', 'CL', 'hls', 'HD', 'CD', 'hds')
+                   'tdsh', 'iea', 'er', 'liq', 'pe', 'pb', 'dy', 'HL', 'CL', 'hls', 'HD', 'CD', 'hds', *(k for k, *_ in coefficients.KEYS['bank']))
 # Struck on whole years only: beside twelve months it is the last full year's.
 WHOLE_YEAR = ('rg',)
 # {column: its name in the record's EBITDA of the twelve months}.
@@ -114,9 +120,10 @@ def _over_twelve(co: m.Issuer, h: dict, year: dict, name: str | None, end: str |
     return {**h, **({'marks': marks} if marks else {}), **{k: flows.get(k) if same else None for k in TWELVE_SUMS}, **ebitda, **{k: year.get(k) for k in WHOLE_YEAR}}
 
 
-def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None, own=None) -> dict[str, dict]:
+def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None, own=None, own_ticker=None) -> dict[str, dict]:
     """`end` is the last day of the twelve months of the page's issuer, `own` its ticker:
     its row is there even with no ROE or margin to compare, as its multiples stand on it.
+    `own_ticker` names the page's issuer whatever it has: only it gets amounts per share.
     Every issuer of the kind whose indicators exist at period i, with the
     multiples given (today's for the latest period, none for an earlier one)
     and the bank's CBU figures of that period end."""
@@ -136,18 +143,41 @@ def peer_at(group: dict[str, m.Issuer], kind, i, market, cbu=None, end=None, own
                 continue
             h = _over_twelve(co, h, hist[i - 1] if i else {}, co.grid['keys'][i - 1] if i else None, end)
         h = _counted(co, h, i, end)
-        priced = {k: v for k, v in (mk.get('marks') or {}).items() if k in MARKET or k == 'ep'}
+        priced = {k: v for k, v in (mk.get('marks') or {}).items() if k in MARKET}
         if end and (mk.get('unified') or {}).get('pe_end') not in (None, end):  # P/E of other twelve months, like ROE of them
-            priced |= {k: {'value': mk[k], 'status': 'other_period'} for k in ('pe', 'ep') if mk.get(k) is not None}
-            if (priced.get('ep') or {}).get('status') == status.OVER_100:  # «>100×» is a word for P/E alone
-                priced['ep'] = {**priced['ep'], 'status': 'other_period'}
-        for k in ('pe', 'pb', 'ep'):  # no figure for want of a report's line, not of a price (UTGA's P/B)
+            other = {k: {'value': mk[k], 'status': 'other_period'} for k in ('pe', 'ps') if mk.get(k) is not None}
+            priced |= {k: v for k, v in other.items() if k in MARKET}
+            mk = {**mk, 'marks': {**(mk.get('marks') or {}), **other}}
+        for k in ('pe', 'pb'):  # no figure for want of a report's line, not of a price (UTGA's P/B)
             if mk.get(k) is None and k not in priced and ((mk.get('metric_reasons') or {}).get(k) or {}).get('code') == 'MISSING_FINANCIALS':
                 priced[k] = {'value': None, 'status': status.NO_DATA}
         if priced:
             h = {**h, 'marks': {**(h.get('marks') or {}), **priced}}
-        out[t] = {**h, **((cbu or {}).get(t) or {}), 'y': i, **{k: None if k in priced else mk.get(k) for k in ('pe', 'pb', 'dy')}}
+        found = (cbu or {}).get(t) or {}
+        row = {**h, **{k: v for k, v in found.items() if k not in _CBU_OWN}, 'y': i, **{k: None if k in priced else mk.get(k) for k in ('pe', 'pb', 'dy')}}
+        out[t] = _with_coefficients(co, row, coefficients.laid(co, i, mk or None, found, t == own_ticker))
     return out
+
+
+# Read by the coefficients alone.
+_CBU_OWN = frozenset({'cbuA', 'place', *coefficients.FROM_CBU})
+
+
+def _with_coefficients(co: m.Issuer, row: dict, laid: dict) -> dict:
+    """The row with the figures of the company's type and without those that mean
+    nothing for it; a figure under a mark stays in `marks`, a word in `say`."""
+    hidden = coefficients.HIDDEN[coefficients.family(co.template or co.kind)]
+    marks = {k: v for k, v in {**(row.get('marks') or {}), **laid['marks']}.items() if k not in hidden}
+    counted = {k: v for k, v in laid['v'].items() if k not in laid['marks']}
+    out = {**{k: None if k in hidden else v for k, v in row.items() if k != 'marks'}, **counted, **dict.fromkeys(laid['marks'])}
+    return {**out, **({'marks': marks} if marks else {}), **{part: laid[part] for part in ('say', 'n') if laid[part]}}
+
+
+def _own_figures(co: m.Issuer) -> list[dict]:
+    """The issuer's own coefficients of every period that may be compared."""
+    if co.coefficients is None:
+        co.coefficients = [coefficients.laid(co, i, None, None) for i in range(co.grid['n'])]
+    return [{k: v for k, v in row['v'].items() if k not in row['marks']} for row in co.coefficients]
 
 
 def judged_history(co: m.Issuer) -> list[dict]:
@@ -159,6 +189,7 @@ def judged_history(co: m.Issuer) -> list[dict]:
         hist = [dict.fromkeys(row) if j in bad else row for j, row in enumerate(hist)]
     if co.twelve:  # a percentage of a base too small to compare is no usual level either (UTHK 2024: ROE 374)
         hist = [{**row, **dict.fromkeys(_too_large(row))} for row in hist]
+    hist = [{**row, **(extra if j not in bad else {})} for j, (row, extra) in enumerate(zip(hist, _own_figures(co)))]
     marked = {k for k, v in ((co.twelve or {}).get('metrics') or {}).items() if v['marks']} | {PART_REVENUE}
     return hist if i < 0 else [*hist[:i], {k: None if k in marked else v for k, v in hist[i].items()}, *hist[i + 1:]]
 
@@ -191,15 +222,18 @@ def _self_rows(co: m.Issuer, sel, metrics):
     ys = [i for i in range(grid['n']) if any(v is not None and k not in AMOUNTS for k, v in drawn[i].items())]
     rows = {}
     for k, unit, direction in metrics:
-        market = k in MARKET
+        market = k in MARKET or k in coefficients.TODAY
         hv = [None if market else hist[i].get(k) for i in ys]
+        if k in coefficients.ALL and (not direction or k in coefficients.OVER_YEARS):
+            rows[k] = {'heat': [None] * len(ys), 'trend': None}  # an amount, or a rate of its own number of years: nothing to set it against
+            continue
         part = k in PART_YEAR
         vals = [v for i, v in zip(ys, hv) if v is not None and not (part and i == grid['ytd'])]
         med = median(vals)
         span = ((max(vals) - min(vals)) or 1) if vals else 1
         last_i = next((i for i, v in zip(reversed(ys), reversed(hv)) if i <= sel and v is not None), None)
         last_v = hist[last_i][k] if last_i is not None else None
-        prev = [hist[i][k] for i in ys if last_i is not None and i < last_i and i != grid['ytd']][-3:]
+        prev = [hist[i].get(k) for i in ys if last_i is not None and i < last_i and i != grid['ytd']][-3:]
         prev = [v for v in prev if v is not None]
         trend = None
         # Beside months of revenue growth the sign would be the last full year's, against the figure it stands by.
@@ -210,23 +244,30 @@ def _self_rows(co: m.Issuer, sel, metrics):
             trend = 'up' if dlt > th else 'dn' if dlt < -th else 'eq'
         heat = [None if v is None or (part and i == grid['ytd']) else max(-1.0, min(1.0, (v - med) / span * 2 * direction))
                 for i, v in zip(ys, hv)]
-        rows[k] = {'hv': [None if market else drawn[i].get(k) for i in ys], 'med': med, 'heat': heat, 'trend': trend}
+        rows[k] = {**({} if k in coefficients.ALL else {'hv': [None if market else drawn[i].get(k) for i in ys]}), 'med': med, 'heat': heat, 'trend': trend}
     return ys, rows
 
 
-def _pool_rows(co, chosen, today, metrics):
+def _kin(at, pool, k, families, own):
+    """The companies a figure is set against: for a coefficient, those of the issuer's own type."""
+    return [x for x in pool if x in at and (k not in coefficients.ALL or families.get(x) == own)]
+
+
+def _pool_rows(co, chosen, today, metrics, families=None):
     """The heat map's peer half: median of the group and the issuer's place in it.
     Both are (rows, pool): of the chosen period, and of the latest one, where
     today's multiples stand whatever period is chosen."""
     rows, good, bad = {}, [], []
     for k, _unit, direction in metrics:
-        market = k in MARKET
+        market = k in MARKET or k in coefficients.TODAY
         at, pool = today if market and co.twelve else chosen
         me = at.get(co.ticker) or {}
         mv = me.get(k)
-        pv = [at[x][k] for x in pool if x in at and at[x].get(k) is not None]
+        pv = [at[x][k] for x in _kin(at, pool, k, families or {}, (families or {}).get(co.ticker)) if at[x].get(k) is not None]
+        if k in coefficients.ALL and (len(pv) < 2 or k in coefficients.OWN_ONLY):
+            pv = []  # fewer than three companies with the figure are no group
         pp = None
-        if mv is not None and len(pv) >= 2:
+        if mv is not None and len(pv) >= 2 and direction:
             gd = _share_below(mv, pv) if direction > 0 else 100 - _share_below(mv, pv)
             word = ('cheaper' if gd >= 50 else 'pricier') if market and k != 'dy' else ('better' if gd >= 50 else 'worse')
             n = gd if gd >= 50 else 100 - gd
@@ -236,7 +277,7 @@ def _pool_rows(co, chosen, today, metrics):
             if gd <= 30:
                 bad.append({'k': k, 'n': n, 'word': word})
         rows[k] = {'mv': mv, 'pmed': median(pv), 'pp': pp}
-        if not pv and sum((at.get(x, {}).get('marks') or {}).get(k, {}).get('status') == 'other_period' for x in pool) >= 2:
+        if not pv and k not in coefficients.ALL and sum((at.get(x, {}).get('marks') or {}).get(k, {}).get('status') == 'other_period' for x in pool) >= 2:
             rows[k]['why'] = 'other_period'  # the group has the figure, of other twelve months (MCBA: 2025 beside 14 banks)
     good.sort(key=lambda x: -x['n'])
     bad.sort(key=lambda x: -x['n'])
@@ -315,33 +356,41 @@ def chord_years(co, sel, ms):
 
 
 # ------------------------------------------------------------- «Аналоги»
-def _row(at, t, market):
-    mk = market.get(t) or {}
-    return {**at[t], 'ep': None if 'ep' in (at[t].get('marks') or {}) else mk.get('ep'), 'cagr': mk.get('cg5')}
+def _medians(rows, keys, families, own):
+    """The median of each column; a coefficient's is of the issuer's own type, from three companies."""
+    out = {}
+    for k in keys:
+        if k in coefficients.ALL:
+            held = [r[k] for t, r in rows.items() if r.get(k) is not None and families.get(t) == own]
+            out[k] = median(held) if len(held) >= 3 and k not in coefficients.OWN_ONLY else None
+        else:
+            out[k] = median([r.get(k) for r in rows.values()])
+    return out
 
 
-def industry_peers(co, at, same, every, market):
+def industry_peers(co, at, same, every, families):
     """Cards and medians of «Аналоги» for the sector group (when it has three
     companies) and for all industrial issuers; the rows themselves are `at`."""
     if co.ticker not in at:
         return None
-    me = _row(at, co.ticker, market)
+    me, own = at[co.ticker], families.get(co.ticker)
     out = {}
     for name, members in (('same', same), ('all', every)):
         if name == 'same' and len(same) < 3:
             continue
-        pool = [me, *[_row(at, t, market) for t in members]]
-        others = pool[1:]
+        others = [at[t] for t in members]
         cards = {}
         for k in RV_CARDS:
+            if k in coefficients.HIDDEN[own]:
+                continue
             v = me.get(k)
             a = [r[k] for r in others if r.get(k) is not None]
             cards[k] = None if v is None else {'v': v, 'p': _share_below(v, a) if a else None, 'med': median(a)}
-        out[name] = {'cards': cards, 'med': {k: median([r.get(k) for r in pool]) for k in RV_COLUMNS}}
+        out[name] = {'cards': cards, 'med': _medians({co.ticker: me, **{t: at[t] for t in members}}, RV_COLUMNS, families, own)}
     return out
 
 
-def bank_peers(co, at):
+def bank_peers(co, at, families):
     if co.ticker not in at:
         return None
     rows = [{**at[t], 'as': at[t].get('A')} for t in at]
@@ -355,7 +404,7 @@ def bank_peers(co, at):
             continue
         gd = _share_below(v, a) if direction > 0 else 100 - _share_below(v, a)
         cards[k] = {'v': v, 'gd': gd, 'med': median(a)}
-    return {'cards': cards, 'med': {k: median([r.get(k) for r in rows]) for k in BANK_RV_COLUMNS}}
+    return {'cards': cards, 'med': _medians(dict(zip(at, rows)), BANK_RV_COLUMNS, families, families.get(co.ticker))}
 
 
 # ------------------------------------------------------------ registry
@@ -388,7 +437,7 @@ def registry_row(ticker: str, view: dict[str, Any]) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------- CBU tables
-CBU_KINDS = ('structure', 'npl')
+CBU_KINDS = ('structure', 'npl', 'main')
 
 
 def cbu_day(grid, i) -> str:
@@ -406,6 +455,20 @@ def _mn(v):
 
 def _share(part, other):
     return part / (part + other) * 100 if part is not None and other is not None and part + other > 0 else None
+
+
+def _bank_shares(table: dict, owner: dict[str, set], rows: dict[str, dict]) -> None:
+    """Each bank's part of the assets, loans and deposits of every bank of the
+    country, off the amounts themselves (the table's own percentages are
+    rounded), and its place among them by assets."""
+    total = table.get('sector') or {}
+    for r in ranked_banks(table):
+        ts = owner.get(r.get('ticker')) or set()
+        if len(ts) == 1:
+            row = rows.setdefault(next(iter(ts)), {})
+            row.update({key: r[field] / total[field] * 100 if r.get(field) is not None and (total.get(field) or 0) > 0 else None
+                        for key, field in (('msa', 'assets_bn'), ('msl', 'loans_bn'), ('msd', 'deposits_bn'))},
+                       cbuA=_mn(r.get('assets_bn')), place=[r['assets_rank'], r['rank_population']] if r['assets_rank'] else None)
 
 
 def cbu_at(grid, tables: dict[tuple[str, str], dict], aliases: dict[str, list[str]]) -> dict[int, dict]:
@@ -426,6 +489,9 @@ def cbu_at(grid, tables: dict[tuple[str, str], dict], aliases: dict[str, list[st
             if not table:
                 continue
             src[kind] = table.get('source_url')
+            if kind == 'main':
+                _bank_shares(table, owner, rows)
+                continue
             for r in table.get('rows') or []:
                 ts = owner.get(r.get('ticker')) or set()
                 if len(ts) != 1:
@@ -459,14 +525,18 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
 
     def mk(year):
         return market if year == live else {}
-    ratio_metrics = BMX if bank else MX
-    score_metrics = BSM if bank else SM
+    families = {t: coefficients.family(x.template or x.kind) for t, x in group.items()}
+    own = families[co.ticker] = coefficients.family(co.template or co.kind)
+    shown = lambda metrics: tuple(x for x in metrics if x[0] not in coefficients.HIDDEN[own] and (x[0] not in coefficients.ALL or x[0] in dict.fromkeys(k for k, *_ in coefficients.KEYS[own])))
+    ratio_metrics = (*shown(BMX if bank else MX), *coefficients.KEYS[own])
+    score_metrics = shown(BSM if bank else SM)
+    co.coefficients = [coefficients.laid(co, i, None, ((cbu.get(i) or {}).get('rows') or {}).get(co.ticker) if bank else None) for i in range(co.grid['n'])]
     chord_metrics = tuple(x for x in score_metrics if x[0] != 'er')
     size_key = 'as' if bank else 'rev'
     years, sels = {}, {}
 
     def add(year):
-        at = peer_at(group, co.kind, year, mk(year), (cbu.get(year) or {}).get('rows') if bank else None, end, co.ticker if co.twelve else None)
+        at = peer_at(group, co.kind, year, mk(year), (cbu.get(year) or {}).get('rows') if bank else None, end, co.ticker if co.twelve else None, co.ticker)
         every = [t for t in at if t != co.ticker]
         years[year] = {'at': at, 'all': every, 'same': [t for t in every if sectors.get(t) == sector]}
         if bank:
@@ -484,7 +554,7 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
         pools = {}
         for name in ('same', 'all'):
             pool = y[name]
-            rows, good, bad = _pool_rows(co, (at, pool), (years[live]['at'], years[live][name]), ratio_metrics)
+            rows, good, bad = _pool_rows(co, (at, pool), (years[live]['at'], years[live][name]), ratio_metrics, families)
             pools[name] = {'rows': rows, 'good': good, 'bad': bad,
                            'quad': [s for s in scores(co, sel, at, pool, score_metrics) if s['self'] is not None and s['peer'] is not None],
                            'chord': chord_peers(co, at, pool, chord_metrics, size_key)}
@@ -494,13 +564,18 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
             ov = m.near_idx(co, sel, lambda j: checked[j]['bal'] and co.g('NP', j) is not None and m.bank_pl_ok(co, j))
             entry['overview'] = sorted([s for s in scores(co, ov, at, y['all'], score_metrics) if s['peer'] is not None],
                                        key=lambda s: -s['peer'])
-            entry['peers'] = bank_peers(co, at)
+            entry['peers'] = bank_peers(co, at, families)
         else:
-            entry['peers'] = industry_peers(co, at, y['same'], y['all'], mk(year))
+            entry['peers'] = industry_peers(co, at, y['same'], y['all'], families)
         sels[sel] = entry
-    for year, y in years.items():
-        y['at'] = {t: (_row(y['at'], t, mk(year)) if not bank else {**y['at'][t], 'as': y['at'][t].get('A')}) for t in y['at']}
-    return {'kind': co.kind, 'years': years, 'sel': sels, 'live': live}
+    if bank:
+        for y in years.values():
+            y['at'] = {t: {**row, 'as': row.get('A')} for t, row in y['at'].items()}
+    told = [{**{part: row[part] for part in ('v', 'say', 'n', 'marks')},
+             **({'day': cbu_day(co.grid, i), 'place': (((cbu.get(i) or {}).get('rows') or {}).get(co.ticker) or {}).get('place')} if bank else {})}
+            for i, row in enumerate(co.coefficients)]
+    return {'kind': co.kind, 'years': years, 'sel': sels, 'live': live,
+            'coef': {'family': own, 'keys': coefficients.KEYS[own], 'hidden': coefficients.HIDDEN[own], 'own': told, 'chord': len(chord_metrics)}}
 
 
 def convert_compare(view: dict[str, Any], rates: list[dict | None]) -> dict[str, Any]:
@@ -516,8 +591,12 @@ def convert_compare(view: dict[str, Any], rates: list[dict | None]) -> dict[str,
     def conv(row, i):
         out = {k: money(k, v, i) if k in MONEY else v for k, v in row.items()}
         if row.get('marks'):
-            out['marks'] = {k: {**v, 'value': money(k, v['value'], i - 1)} if k in MONEY and v.get('year') else v for k, v in row['marks'].items()}
+            out['marks'] = {k: {**v, 'value': money(k, v['value'], i - 1 if v.get('year') else i)} if k in MONEY and (v.get('year') or k in coefficients.MONEY) else v for k, v in row['marks'].items()}
         return out
+
+    def told(row, i):
+        marks = {k: {**v, 'value': money(k, v['value'], i)} if k in coefficients.MONEY else v for k, v in row['marks'].items()}
+        return {**row, 'v': {k: money(k, v, i) if k in coefficients.MONEY else v for k, v in row['v'].items()}, 'marks': marks}
 
     years = {y: {**v, 'at': {t: conv(row, y) for t, row in v['at'].items()}} for y, v in view['years'].items()}
     sels = {}
@@ -530,4 +609,37 @@ def convert_compare(view: dict[str, Any], rates: list[dict | None]) -> dict[str,
             else:
                 peers = {name: {**p, 'med': conv(p['med'], y)} for name, p in peers.items()}
         sels[sel] = {**entry, 'peers': peers}
-    return {**view, 'years': years, 'sel': sels}
+        if entry.get('pools'):  # the issuer's amount and the group's, beside the ratios
+            sels[sel]['pools'] = {name: {**pool, 'rows': {k: {**r, **{f: money(k, r[f], view['live'] if k in coefficients.TODAY else entry['year']) for f in ('mv', 'pmed')}} if k in coefficients.MONEY else r
+                                                         for k, r in pool['rows'].items()}} for name, pool in entry['pools'].items()}
+    return {**view, 'years': years, 'sel': sels, 'coef': {**view['coef'], 'own': [told(row, i) for i, row in enumerate(view['coef']['own'])]}}
+
+
+def _short(value):
+    """Eight significant digits: more than any figure of the page is drawn with."""
+    if isinstance(value, float):
+        return float(f'{value:.8g}') if math.isfinite(value) else value
+    if isinstance(value, dict):
+        return {k: _short(v) for k, v in value.items()}
+    return [_short(v) for v in value] if isinstance(value, list) else value
+
+
+def _said(row: dict) -> dict:
+    """A row without what it has no figure for: the page reads a missing one as none."""
+    return {k: v for k, v in row.items() if v is not None and not (isinstance(v, list) and v and all(x is None for x in v))}
+
+
+def light(view: dict[str, Any]) -> dict[str, Any]:
+    """The comparison as it is sent. Every period repeats a row for each
+    indicator and each group, so the empty ones and the last digits of a float
+    were a third of the answer. The companies' own figures (`years`) stay whole:
+    the page's sums and its Excel files are read off them."""
+    sels = {}
+    for sel, entry in view['sel'].items():
+        rows = {k: {**_said(r), **({'heat': [None if x is None else round(x, 2) + 0.0 for x in r['heat']]} if any(x is not None for x in r['heat']) else {})} for k, r in entry['self'].items()}
+        pools = {name: {**pool, 'rows': {k: _said(r) for k, r in pool['rows'].items()}} for name, pool in entry['pools'].items()}
+        peers = entry['peers']
+        if peers:
+            peers = {**peers, 'med': _said(peers['med'])} if 'med' in peers else {name: {**p, 'med': _said(p['med'])} for name, p in peers.items()}
+        sels[sel] = _short({**entry, 'self': rows, 'pools': pools, 'peers': peers})
+    return {**view, 'sel': sels}

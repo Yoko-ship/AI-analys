@@ -31,6 +31,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 import calendar
+from datetime import date
 import json
 import logging
 import os
@@ -699,6 +700,36 @@ def read_snapshots() -> dict[str, list[dict[str, Any]]]:
     for row in _collapse_stored([dict(row) for row in rows]):
         found.setdefault(row["ticker"], []).append(row)
     return found
+
+
+def over_twelve_months(payments: list[dict[str, Any]], classes: list[dict[str, Any]] | None, today: date | None = None) -> dict[str, Any]:
+    """What the issuer decided to pay on all its shares over the last twelve
+    months: {'total': sum | None, 'decisions': how many, 'reason': why there is no total}.
+
+    An amount per share is of the count of its day: a split since then divides
+    it, as the count multiplied here is today's (corporate_actions)."""
+    from corporate_actions import actions_for
+
+    today = today or date.today()
+    recent = [p for p in payments if (day := valid_decision_date(p)) and 0 <= (today - date.fromisoformat(day)).days < 365]
+    paying = [p for p in recent if (_num(p.get("ordinary_amount")) or 0) > 0 or (_num(p.get("preferred_amount")) or 0) > 0]
+    out = {"total": None, "decisions": len(paying)}
+    if not paying:
+        return {**out, "total": 0.0}
+    if not classes:
+        return {**out, "reason": "shares"}
+    total = 0.0
+    for payment in paying:
+        day = valid_decision_date(payment)
+        for cls in classes:
+            amount = _num(payment.get("preferred_amount" if cls["preferred"] else "ordinary_amount"))
+            if amount is None:
+                return {**out, "reason": "class_dividend"}  # one class's amount is not in the filing: the rest is not the whole
+            for action in actions_for(cls["ticker"]):
+                if action.ex_date > day:
+                    amount /= action.ratio
+            total += amount * cls["shares"]
+    return {**out, "total": total}
 
 
 def _collapse_stored(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

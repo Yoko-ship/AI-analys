@@ -133,7 +133,7 @@ test('texts the tables and the server hand to t() are translated too', () => {
   const view = readFileSync('server/catalog/issuer_view.py', 'utf8');
   const server = [...view.matchAll(/'([^'\n]*[А-Яа-яЁё][^'\n]*)'/g)].map(m => m[1]);
   const hints = /const HINT = .*/.exec(readFileSync(DIR + 'CompareTabs.jsx', 'utf8'))[0];
-  const model = [...['model.js', 'reasons.js'].map(f => readFileSync(DIR + f, 'utf8')), hints].join('\n');
+  const model = [...['model.js', 'reasons.js', 'coefficients.js'].map(f => readFileSync(DIR + f, 'utf8')), hints].join('\n');
   const tables = [...model.matchAll(/'([^'\n]*[А-Яа-яЁё][^'\n]*)'/g)].map(m => m[1]);
   const missing = [...new Set([...server, ...tables])].filter(k => !DICT[k]);
   assert.deepEqual(missing, []);
@@ -479,13 +479,12 @@ test('the profit and loss arithmetic names every line it adds, the payments from
   assert.equal(say('operating_profit', { computed: 750, filed: 900 }), 'Валовая прибыль − расходы периода + прочие доходы = 750, а прибыль от основной деятельности в отчёте 900 млн сум');
 });
 
-test('each margin of the peer table has its amount beside it, and every amount follows the chosen units', () => {
-  const keys = RVSETS.fin.map(([k]) => k);
-  for (const [amount, margin] of [['gp', 'gm'], ['op', 'om'], ['ebitda', 'em'], ['np', 'nm']]) {
-    assert.ok(keys.includes(amount) && keys.includes(margin), `${amount} beside ${margin}`);
-  }
+test('the peer table keeps the margins, without the two amounts «Прибыль и убыток» already shows, and every amount follows the chosen units', () => {
+  const keys = RVSETS.fin.map(([k]) => k), every = Object.values(RVSETS).flat().map(([k]) => k);
+  for (const k of ['gm', 'om', 'em', 'nm', 'ebitda', 'np']) assert.ok(keys.includes(k), k);
+  for (const k of ['gp', 'op', 'ep', 'cagr', 'cr']) assert.ok(!every.includes(k), `${k} is not compared`);
+  for (const k of ['ic', 'at']) assert.ok(every.includes(k), `${k} is compared`);
   for (const [k, label, hint] of RVSETS.fin) assert.equal(MONEY_KEYS.includes(k), !label.endsWith('%') && /в выбранных единицах/.test(hint), k);
-  assert.ok(!Object.values(BANK_RVSETS).flat().some(([k]) => k === 'gp' || k === 'op'), 'a bank files neither');
 });
 
 test('the last check is told on Tashkent\'s clock, whatever zone it was written in', () => {

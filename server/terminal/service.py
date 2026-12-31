@@ -88,6 +88,7 @@ def market_context():
             c['market_input']['calculation_status'] == public_contract.STALE_PRICE for c in included) else 'INCOMPLETE_MARKET_CAP')
         quote_dates = [c['market_input']['price_as_of'] for c in included]
         dated = bool(quote_dates) and all(quote_dates)
+        issued = _issued(group, consistent and not missing)
         for c in group:
             age = c['market_input']['price_age_days']
             value = cap.get('value') if consistent and not missing else None
@@ -96,9 +97,23 @@ def market_context():
                 'first_quote_date': min(quote_dates) if dated else None,
                 'last_quote_date': max(quote_dates) if dated else None,
                 'price': c.get('last_price') if age is not None and 0 <= age <= c['market_input']['max_price_age_days'] else None,
+                **issued,
                 'market_date': c.get('last_trade_date'), 'isin': c.get('isin'),
                 'share_type': 'preferred' if c.get('is_preferred') or c.get('share_type') == 'preferred' else 'ordinary'}
     return result
+
+
+def _issued(group, whole):
+    """The issuer's shares of every class: their number, their nominal value in
+    sum, and each class's own; no number where a class is missing, has no
+    count, or contradicts the exchange's own capitalisation."""
+    import fundamentals
+    shares, without = fundamentals.issuer_shares(group)
+    if not whole or without or not shares:
+        return {'issuer_shares': None, 'issuer_par': None, 'share_classes': None}
+    pars = [analytics.number(c.get('nominal')) for c in group]
+    classes = [{'ticker': c['ticker'], 'preferred': bool(c.get('is_preferred') or c.get('share_type') == 'preferred'), 'shares': analytics.number(c.get('shares_outstanding'))} for c in group]
+    return {'issuer_shares': shares, 'issuer_par': sum(p * c['shares'] for p, c in zip(pars, classes)) if all(pars) else None, 'share_classes': classes}
 
 
 def _security_dividend(payments, context, *, today=None):
@@ -264,7 +279,8 @@ async def _screener(form="NSBU", scope="separate", year=None, *, peer_ticker=Non
         bank = central["banks"].get(_cbu_ticker(central["banks"], ticker, company.get("tickers")), {}) if company["kind"] == "bank" else {}
         payments = await asyncio.to_thread(dividends.read_snapshot, ticker)
         dividend = _security_dividend(payments, context) if year is None else {"dy": None}
-        return explain_missing({**company, **row, **context, "dy": dividend["dy"], "dividend": dividend,
+        paid = {"dividends_12m": dividends.over_twelve_months(payments, context.get("share_classes"))} if year is None else {}
+        return explain_missing({**company, **row, **context, **paid, "dy": dividend["dy"], "dividend": dividend,
                 "cbu": bank, **bank_metrics(bank), "npl": (bank.get("npl") or {}).get("npl_pct"), "years": data.get("periods", []),
                 "profit_history": analytics.values(data, "net_profit")}, historical=year is not None and str(year) != latest,
                                historical_dividend=year is not None)

@@ -11,7 +11,7 @@ from datetime import date
 from typing import Any
 
 import fundamentals
-from server.catalog import issuer_forms, issuer_model as m
+from server.catalog import coefficients, issuer_forms, issuer_model as m
 from server.catalog.table_rows import _usable, _values, lines_of
 from unified import metrics, periods, status
 
@@ -51,18 +51,22 @@ def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
     'wear': {quarter end: accumulated depreciation} of an enterprise,
     'held': {year: [lines a check took off it]},
     'refused': [quarter ends whose balance does not add up],
-    'unsettled': [year ends whose filings give different balances]}; `load` reads
+    'unsettled': [year ends whose filings give different balances],
+    'lines': what `coefficients` are struck on beside the page's lines}; `load` reads
     the issuer's quarter-end columns."""
     kind = issuer_forms.drawn_kind(own)
     columns = full.get('columns') or []
     grid = m.build_grid(c['key'] for c in columns)
     if not grid['n']:
         return None
-    quarters, blocked = _quarters(ticker, own, kind, load)
+    table = load(ticker, view='full', freq='quarter', form='NSBU', scope='separate', include_sources=False,
+                 include_ratios=False, from_year=HISTORY_FROM)
+    quarters, blocked = _quarters(ticker, own, kind, table)
+    lines = coefficients.read(own, full, table)
     unsettled, held = sorted(_blocked_ends(own, full, UNSETTLED_BALANCE)), held_lines(own, full)
     if grid['ytd'] < 0:
         end = f"{grid['keys'][-1]}-12-31"
-        return {'end': end, 'annual': True, 'flows': {}, 'points': {}, 'refuted': [], 'held': held, 'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled}
+        return {'end': end, 'annual': True, 'flows': {}, 'points': {}, 'refuted': [], 'held': held, 'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled, 'lines': lines}
     end, ttm = grid['ytdDate'], f"ttm:{grid['ytdDate']}"
     drawn = issuer_forms.as_drawn(own, {r['id']: r for r in lines_of(full)})
     flows, refuted = {}, []
@@ -82,7 +86,7 @@ def read(ticker: str, own: str, full: dict, load) -> dict[str, Any] | None:
     points = {code: {day: v for day, v in line.items() if day >= since} for code, line in _points(quarters).items()}
     return {'end': end, 'annual': False, 'flows': flows, 'refuted': refuted, 'held': held, 'points': {code: line for code, line in points.items() if line},
             'wear': {day: v for day, v in _wear(quarters).items() if day >= since},
-            'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled, **({'mixed_months': True} if mixed else {})}
+            'refused': _refused_quarters(quarters, blocked), 'unsettled': unsettled, 'lines': lines, **({'mixed_months': True} if mixed else {})}
 
 
 def held_lines(own: str, table: dict) -> dict[str, list[str]]:
@@ -126,11 +130,9 @@ def _blocked_ends(own: str, table: dict, reasons: frozenset | None, lines=TOTAL_
     return {f'{key}-12-31' if len(key) == 4 else key for key in keys}
 
 
-def _quarters(ticker: str, own: str, kind: str, load) -> tuple[m.Issuer, set[str]]:
+def _quarters(ticker: str, own: str, kind: str, table: dict) -> tuple[m.Issuer, set[str]]:
     """The issuer on a grid of its quarter ends, and the ends whose filed
     balance the statement layer has already refuted."""
-    table = load(ticker, view='full', freq='quarter', form='NSBU', scope='separate', include_sources=False,
-                 include_ratios=False, from_year=HISTORY_FROM)
     values, slots = _values(table)
     values = issuer_forms.as_drawn(own, values)
     keys = [s.removeprefix('asof:') for s in slots]
@@ -300,6 +302,22 @@ def growth(kind: str, raw: dict, fin: dict | None) -> dict | None:
     if abs(now) / before >= GROWTH_TIMES:
         return {**out, 'reason': 'tiny'}
     return {**out, 'value': (now / before - 1) * 100}
+
+
+def profit_months(kind: str, raw: dict, fin: dict | None) -> dict | None:
+    """Net profit since January beside the same months of last year, millions:
+    {'now', 'before', 'reason': why they cannot be compared}, by the rules of `growth`."""
+    if raw['annual']:
+        return None
+    end, prior = date.fromisoformat(raw['end']), (fin or {}).get('prior') or {}
+    if not fin or periods.row_end(fin) != end:
+        return {'reason': 'no_prior'}
+    now, before = fin.get('net_income'), prior.get('net_income') if periods.row_end(prior) == periods.months_later(end, -12) else None
+    if now is None or FLOWS[kind]['NP' if kind == 'bank' else 'np'] in _off(raw, raw['end']):
+        return {'reason': 'line'}
+    if before is None or fin.get('prior_refused'):
+        return {'reason': 'prior_refused' if fin.get('prior_refused') else 'no_prior'}
+    return {'now': now * THOUSAND, 'before': before * THOUSAND, 'reason': None}
 
 
 def filed_amounts(co: m.Issuer) -> dict[str, dict[str, dict]]:

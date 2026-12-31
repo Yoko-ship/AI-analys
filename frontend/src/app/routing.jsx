@@ -18,6 +18,9 @@ const VIEW_PATHS = {
   // Its settings, the mode included, live in the query string (features/backtest).
   backtest: "/backtest",
   feedback: "/feedback",
+  // Legal pages: open to anyone, the app stores link to them by address.
+  privacy: "/privacy",
+  accountDeletion: "/account-deletion",
   // Commercial-bank exchange rates — reached from the «Рынок» drop-down and
   // the CBU strip on the board, not from the top-level nav row.
   bankfx: "/currency",

@@ -16,6 +16,7 @@ import { PortfolioView } from "./features/portfolio/index.js";
 import { MarketView, IssuerDirectory } from "./features/market/index.js";
 import { BankFxPage } from "./features/currency/index.js";
 import { FeedbackPage } from "./features/feedback/index.js";
+import { LegalPage } from "./features/legal/index.js";
 import { useSession } from "./session/useSession.js";
 import { canOpenCatalog, hasCatalogTools } from "./session/catalogAccess.js";
 import { useSwitchReads, useSwitchState } from "./lib/siteSwitches.js";
@@ -38,7 +39,7 @@ import { clearCatalogData } from "./shared/CatalogData.jsx";
 import { useTitleForReader } from "./app/pageTitle.js";
 import { FeatureBoundary } from "./app/FeatureBoundary.jsx";
 import { isNativeApp, nativeView } from "./lib/nativeApp.js";
-import { appGuest, guestView } from "./lib/guestAccess.js";
+import { appGuest, guestView, openView } from "./lib/guestAccess.js";
 
 const nativeApp = isNativeApp();
 
@@ -94,7 +95,7 @@ function App() {
    begin: () => setWelcomeHold(requestedView),
    end: () => setWelcomeHold(null),
   };
-  const locked = !['main', 'auth'].includes(requestedView)
+  const locked = !['main', 'auth'].includes(requestedView) && !openView(requestedView)
     && (welcome.active || (!session.user
       && !(guest && guestView(requestedView))
       // A saved session still being checked is not asked to sign in again: the page says it is checking.
@@ -334,6 +335,8 @@ function App() {
 
           {activeView === "bankfx" && <BankFxPage language={language} onOpenNews={openNewsArticle} onNews={()=>setActiveView("news")} />}
           {activeView === "issuers" && <IssuerDirectory language={language} companies={companies} securitiesMap={securitiesMap} marketRows={marketRows} tradeStats={marketTradeStats} onOpenCompany={openCompanyPage}/>}
+
+          {openView(activeView) && <LegalPage page={activeView} language={language} onOpen={setActiveView} />}
 
           {activeView === "feedback" && (
             <FeedbackPage language={language} signedIn={Boolean(token)} apiFetch={apiFetch}

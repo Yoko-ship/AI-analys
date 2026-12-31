@@ -55,7 +55,7 @@ def test_gross_and_operating_profit_stand_as_amounts_beside_their_margins():
     assert at['CCC']['gp'] is None and year['CCC']['gp'] is None, 'a line that is not there is never a zero'
     assert (at['DDD']['op'], year['DDD']['op']) == (-4.0, -6), 'a loss keeps its sign'
     med = v['sel'][2]['peers']['all']['med']
-    assert (med['gp'], med['op']) == (52.0, 16.0), 'the peer over other months is out of the median'
+    assert med['rev'] == 130.0 and not {'gp', 'op'} & set(med), 'the two amounts are read on «Прибыль и убыток», not among peers'
 
 
 def test_an_amount_alone_opens_no_column_of_the_ratio_heat_map():
@@ -119,11 +119,11 @@ def test_twelve_month_sums_take_the_average_rate_of_their_twelve_months(monkeypa
 
 def test_a_price_multiple_is_compared_over_the_same_twelve_months_too():
     group = {x.ticker: x for x in (issuer('AAA', 12.0), issuer('BBB', 8.0, kind='last_year', end='2025-12-31'), issuer('CCC', 10.0), issuer('DDD', 9.0))}
-    row = lambda pe, end: {'pe': pe, 'pb': 1.0, 'ep': 100 / pe, 'unified': {'pe_end': end}}
+    row = lambda pe, end: {'pe': pe, 'pb': 1.0, 'unified': {'pe_end': end}}
     market = {'AAA': row(9.0, '2026-09-30'), 'BBB': row(5.0, '2025-12-31'), 'CCC': row(7.0, '2026-09-30'), 'DDD': row(20.0, '2026-09-30')}
     v = c.compare_view(group['AAA'], 's', group, dict.fromkeys(group, 's'), market)
     at = v['years'][2]['at']
-    assert at['BBB']['pe'] is None and at['BBB']['ep'] is None and at['BBB']['pb'] == 1.0
+    assert at['BBB']['pe'] is None and 'ep' not in at['BBB'] and at['BBB']['pb'] == 1.0
     assert at['BBB']['marks']['pe'] == {'value': 5.0, 'status': 'other_period'}
     pe = v['sel'][2]['pools']['all']['rows']['pe']
     assert (pe['mv'], pe['pmed']) == (9.0, 13.5), 'the median is of the two over the same months'

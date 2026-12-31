@@ -329,6 +329,26 @@ def test_feedback_has_its_own_localized_metadata_and_canonical(tmp_path, monkeyp
     assert "<loc>https://uzstock.uz/uz/feedback</loc>" in sitemap
 
 
+def test_the_legal_pages_open_to_anyone_and_may_be_indexed(tmp_path, monkeypatch):
+    """Google Play and a person without an account open these by their address,
+    whether or not guest reading is on."""
+    _client(tmp_path, monkeypatch)
+    visitor = TestClient(api.app)
+    for guest_reading in (True, False):
+        monkeypatch.setitem(settings.FEATURE_FLAGS, 'app_guest', guest_reading)
+        for path, title in (
+            ("/privacy", "Политика конфиденциальности | UZStock"),
+            ("/uz/privacy", "Maxfiylik siyosati | UZStock"),
+            ("/account-deletion", "Удаление аккаунта | UZStock"),
+            ("/uz/account-deletion", "Hisobni o‘chirish | UZStock"),
+        ):
+            page = visitor.get(path)
+            assert page.status_code == 200, path
+            assert f"<title>{title}</title>" in page.text, path
+            assert f'<link rel="canonical" href="https://uzstock.uz{path}" />' in page.text, path
+            assert "noindex" not in page.text and 'content="sign-in"' not in page.text, path
+
+
 def test_backtest_has_its_own_localized_metadata_and_canonical(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     for path, title, description in (
