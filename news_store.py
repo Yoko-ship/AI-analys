@@ -1112,6 +1112,9 @@ _international_ids: set[str] | None = None
 _hidden_ids: set[str] | None = None
 _disclosure_ids: set[str] | None = None
 _publish_all_ids: set[str] | None = None
+_collected: list[tuple[str, str]] | None = None
+# Registry types the collector has no reader for yet (``fetch_pending`` in collectors/news/runner.py).
+_UNREAD_TYPES = frozenset({"html", "telegram"})
 
 # A story classified as regulation is publishable only when it comes from the
 # regulator itself, from the statutory OpenInfo disclosure feed or from the
@@ -1177,6 +1180,27 @@ def publish_all_source_ids() -> set[str]:
             logger.warning("could not read sources published whole from %s", _ORIGINS_FILE)
             _publish_all_ids = set()
     return _publish_all_ids
+
+
+def collected_publishers(section: str | None = None) -> list[str]:
+    """Names of the sources we collect for a reading section (cached, fail-soft to none).
+
+    The page lists them all: when it listed only those with a story in the period, a quiet
+    week read as if the other sources had been removed (customer, 2026-12-31).
+    """
+    global _collected
+    if _collected is None:
+        try:
+            with open(_ORIGINS_FILE, encoding="utf-8") as fh:
+                _collected = [(s["id"], s["name"]) for s in json.load(fh).get("sources", [])
+                              if s.get("enabled") is True and s["type"] not in _UNREAD_TYPES]
+        except (OSError, ValueError, KeyError):
+            logger.warning("could not read collected sources from %s", _ORIGINS_FILE)
+            _collected = []
+    hidden, filings = hidden_source_ids(), disclosure_source_ids()
+    names = {name for source_id, name in _collected if source_id not in hidden
+             and (section is None or (source_id in filings) == (section == "corporate"))}
+    return sorted(names, key=lambda s: (s.casefold(), s))
 
 
 def _off_market(item: dict[str, Any]) -> bool:
@@ -1669,6 +1693,7 @@ def get_news_feed(
             notes["newest"] = max((str(r["newest"]).replace(" ", "T") for r in rows if r["newest"]), default=None)
             notes["publishers"] = sorted(found, key=lambda s: (s.casefold(), s))
             notes["publisher_counts"] = found
+            notes["sources"] = collected_publishers(section)
         if publishers is not None:
             chosen = sorted({name.strip() for name in publishers if name.strip()})
             if not chosen:

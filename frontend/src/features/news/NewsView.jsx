@@ -42,7 +42,7 @@ export function NewsView({
     state,
     tab,
     instrument,
-    publishers, publisherCounts, selection, selectPublishers,
+    sources, selection, selectPublishers,
     region, days: period, places, selectRegion, selectDays, stream, selectStream, reload, retryRest, search: newsSearch, setSearch,
     corporateEventId,
     corporateFilters, changeCorporateFilters,
@@ -65,7 +65,7 @@ export function NewsView({
   } = state;
   const eventCard = useEventCard();
   const [sourcesOpen, setSourcesOpen] = React.useState(false);
-  const activePublishers = publishers.filter(name => selection === null || selection.includes(name));
+  const activePublishers = sources.all.filter(name => selection === null || selection.includes(name));
   const searching = newsSearch.trim() !== "";
   const items = React.useMemo(() => searchNews(sourceItems, newsSearch), [sourceItems, newsSearch]);
   const latest = React.useMemo(() => [...items].sort((a,b)=>String(b.published_at||'').localeCompare(String(a.published_at||''))),[items]);
@@ -161,12 +161,12 @@ export function NewsView({
       {tab === "general" && <>
         <div className="newsdesk-tools" ref={tools}>
           <NewsSearch value={newsSearch} onChange={setNewsSearch} language={language} />
-          {(publishers.length > 0 || selection !== null) && <button type="button" className="publisher-trigger"
+          {(sources.all.length > 0 || selection !== null) && <button type="button" className="publisher-trigger"
             aria-expanded={sourcesOpen} aria-controls="news-publishers" onClick={() => setSourcesOpen(!sourcesOpen)}>
             {tx.publishers.title} <span>{selection === null ? tx.publishers.all : activePublishers.length}</span>
           </button>}
         </div>
-        {sourcesOpen && <SourcePicker publishers={publishers} counts={publisherCounts} selection={selection} onSelect={selectPublishers} language={language} tx={tx.publishers} />}
+        {sourcesOpen && <SourcePicker sources={sources} selection={selection} onSelect={selectPublishers} language={language} tx={tx.publishers} />}
         {/* A chosen region names its own securities in its bar. */}
         {!region && places && (often.length > 0 || places.tickers.region !== null) && <div className="news-often" role="group" aria-label={copy.often6}><span aria-hidden="true">{copy.often6}:</span>
             {often.map(({ ticker, count }) => {

@@ -23,11 +23,17 @@ const readFeed = (path, signal) => fetch(path, { signal }).then(r => r.json()).t
 });
 function readAnswer(d, region) {
   const items = d.items || [], of = region ? d.regions?.[region] : d.total;
-  return { items, publishers: d.publishers || [], publisherCounts: d.publisher_counts || {}, newest: d.newest, whole: !(of > items.length),
+  return { items, publishers: d.publishers || [], publisherCounts: d.publisher_counts || {}, sources: d.sources || [], newest: d.newest, whole: !(of > items.length),
     places: d.regions ? { counts: d.regions, total: d.total, placed: d.placed, tones: d.tones, period: d.period, latest: d.latest,
       // The companies named in one region's news must not stand under another's while it loads.
       tickers: { region, named: d.tickers || [] } } : null };
 }
+// Every source we collect, and those that left the registry but still have stories. The counts keep the
+// period they were made for: another period may be chosen before its answer comes.
+const sourceList = (answer, days) => {
+  const publishers = answer?.publishers || [];
+  return { publishers, counts: answer?.publisherCounts || {}, days, all: [...new Set([...publishers, ...(answer?.sources || [])])] };
+};
 // The stories from the last visit open the page; the request below updates them.
 function keptFeed(tab, selection, region, days) {
   const kept = tab === "general" ? pageData.peek(feedPath(selection, region, days, TOP)) : null;
@@ -59,8 +65,7 @@ export function useNewsFeed({}) {
   const [tab, setTab] = React.useState(newsTabFromLocation);
   const [region, setRegion] = React.useState(newsRegionFromLocation);
   const [days, setDays] = React.useState(newsDaysFromLocation);
-  const [publishers, setPublishers] = React.useState(() => pageData.peek(feedPath(selection, region, days, TOP))?.publishers || []);
-  const [publisherCounts, setPublisherCounts] = React.useState(() => pageData.peek(feedPath(selection, region, days, TOP))?.publisherCounts || {});
+  const [sources, setSources] = React.useState(() => sourceList(pageData.peek(feedPath(selection, region, days, TOP)), days));
   // Stories per region stay on the map while another region's stories load.
   const [places, setPlaces] = React.useState(() => pageData.peek(feedPath(selection, region, days, TOP))?.places || null);
   const [state, setState] = React.useState(() => keptFeed(tab, selection, region, days));
@@ -128,8 +133,7 @@ export function useNewsFeed({}) {
     const keep = pageData.keeper(path);
     const load = async () => {
       const first = readAnswer(await readFeed(path, signal), region);
-      setPublishers(first.publishers);
-      setPublisherCounts(first.publisherCounts);
+      setSources(sourceList(first, days));
       setPlaces(first.places);
       const show = (all, whole) => setState({ loading: false, error: false, restFailed: false, top: first.items, items: all, newest: first.newest, whole });
       if (first.whole) {
@@ -161,7 +165,7 @@ export function useNewsFeed({}) {
   return {
     state,
     tab,
-    publishers, publisherCounts,
+    sources,
     selection,
     selectPublishers,
     instrument,

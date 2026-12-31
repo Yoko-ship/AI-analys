@@ -159,6 +159,12 @@ stored dates are taken as they are. Without them the answer is unchanged.
 The outlines in `regionMapPaths.js` come from geoBoundaries (CC BY 4.0), so the credit under the
 map must stay visible.
 
+## The list of sources on the page
+
+«Источники» lists every source we collect for general news (`sources` in the feed answer, from the
+registry), whatever the period. One without a story in the period is shown apart, as having no news;
+that says nothing about whether its last collection succeeded.
+
 ## Adding a source
 
 Register it in `news_sources.json`; the keys are described in its `_legend`. Three rules:

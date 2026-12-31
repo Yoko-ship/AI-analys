@@ -68,6 +68,7 @@ def _build(limit, days, type, order, instrument, category, section, publisher,
     if include_publishers:
         body["publishers"] = notes.get("publishers", [])
         body["publisher_counts"] = notes.get("publisher_counts", {})
+        body["sources"] = notes.get("sources", [])
         body["newest"] = notes.get("newest")
     if include_regions:
         body.update({key: notes[key] for key in ("period", "regions", "placed", "total", "tones", "latest", "tickers") if key in notes})

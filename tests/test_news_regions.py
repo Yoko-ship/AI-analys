@@ -295,6 +295,28 @@ class TestCountsAndFilter:
         _, notes = _feed(publishers=["Spot.uz"], include_publishers=True)
         assert notes["publisher_counts"] == {"Spot.uz": 5, "Kun.uz": 3}
 
+    def test_every_collected_source_is_named_whatever_the_period(self, store) -> None:
+        """2026-12-31: the week's list had 8 sources and read as if the others had been removed."""
+        store(5, 0)
+        store(3, 100, days=20, source="Kun.uz", source_id="kun")
+        registry = json.loads((Path(ns.__file__).parent / "news_sources.json").read_text("utf-8"))["sources"]
+        expected = {s["name"] for s in registry if s["enabled"] and not s.get("hidden") and not s.get("paywall")
+                    and s["id"] not in {"openinfo_facts", "uzse"}}
+        assert {"Spot.uz", "Kun.uz", "Fitch Ratings", "Central Bank of Uzbekistan"} <= expected
+        for days, counts in [(7, {"Spot.uz": 5}), (30, {"Spot.uz": 5, "Kun.uz": 3}), (90, {"Spot.uz": 5, "Kun.uz": 3})]:
+            for query in ({}, {"region": "sa"}, {"publishers": ["Spot.uz"]}, {"publishers": []}):
+                _, notes = _feed(days=days, include_publishers=True, **query)
+                assert set(notes["sources"]) == expected and len(notes["sources"]) == len(expected)
+                # What has stories is still said apart.
+                assert notes["publisher_counts"] == counts and notes["publishers"] == sorted(counts)
+        assert "sources" not in _feed()[1]
+
+    def test_the_answer_names_the_sources_only_when_publishers_are_asked_for(self, store) -> None:
+        store(1, 0)
+        answer = lambda **asked: json.loads(asyncio.run(news_routes.api_news_feed(SimpleNamespace(headers={}), section="general", **asked)).body)
+        assert "Fitch Ratings" in answer(include_publishers=True)["sources"]
+        assert "sources" not in answer()
+
     def test_the_newest_story_is_that_of_the_whole_feed_whatever_narrows_it(self, store) -> None:
         store(2, 0, days=1, source="Kun.uz", source_id="kun")
         store(2, 100, days=9, place="В Самарканде:")
@@ -457,3 +479,37 @@ class TestTheEndpoint:
         with pytest.raises(HTTPException) as caught:
             self._get(**query)
         assert caught.value.status_code == 422
+
+
+class TestTheSourcesThePageNames:
+    @pytest.fixture
+    def registry(self, tmp_path, monkeypatch):
+        def use(text):
+            path = tmp_path / "sources.json"
+            path.write_text(text, "utf-8")
+            monkeypatch.setattr(ns, "_ORIGINS_FILE", str(path))
+            for kept in ("_hidden_ids", "_disclosure_ids", "_collected"):
+                monkeypatch.setattr(ns, kept, None)
+        return use
+
+    def test_only_sources_that_can_bring_a_story_are_named(self, registry) -> None:
+        source = lambda name, **over: {"id": name.lower(), "name": name, "type": "rss", "enabled": True, **over}
+        registry(json.dumps({"sources": [
+            source("Wire"), source("agency", type="sitemap"), source("Off", enabled=False), source("Dropped", hidden=True),
+            source("Paid", paywall=True), source("Unread", type="html"), source("Channel", type="telegram"),
+            source("Filings", type="openinfo"), source("Twin"), source("Twin", id="twin2")]}))
+        assert ns.collected_publishers("general") == ["agency", "Twin", "Wire"]
+        assert ns.collected_publishers("corporate") == ["Filings"]
+        assert ns.collected_publishers() == ["agency", "Filings", "Twin", "Wire"]
+
+    def test_an_unreadable_registry_names_nothing(self, registry) -> None:
+        for broken in ("{", '{"sources": [{"id": "x"}]}'):
+            registry(broken)
+            assert ns.collected_publishers("general") == []
+
+    def test_a_source_counts_as_unread_exactly_when_the_collector_has_no_reader_for_it(self) -> None:
+        from collectors.news import runner
+        registry = json.loads((Path(ns.__file__).parent / "news_sources.json").read_text("utf-8"))["sources"]
+        for kind in {*runner._FETCHERS, *(s["type"] for s in registry)}:
+            unread = runner._FETCHERS.get(kind, runner.fetch_pending) is runner.fetch_pending
+            assert (kind in ns._UNREAD_TYPES) is unread, kind

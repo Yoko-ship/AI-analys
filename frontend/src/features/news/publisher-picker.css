@@ -57,4 +57,6 @@
 }
 .publisher-actions > span { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .publisher-options label > b { margin-left: auto; color: var(--muted); font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.publisher-options label:has(:not(:checked)) > span { opacity: .6; }
+.publisher-options label:has(input:not(:checked)) > span { opacity: .6; }
+.publisher-silent { margin: 8px 0 0; padding-top: 10px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; }
+.publisher-options.is-silent label > span:not(.publisher-logo) { color: var(--muted); }

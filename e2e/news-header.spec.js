@@ -7,7 +7,7 @@ const TOTAL = 90;
 const stories = feed({ size: TOTAL }).map((item, i) => ({ ...item, type: i % 4 ? 'market' : 'regulatory', tickers: i % 2 ? ['HMKB'] : i % 10 ? [] : ['UZMK'], regions: i % 3 ? [] : [i % 2 ? 'sa' : 'qa'], source: i % 5 ? 'Spot.uz' : 'Kun.uz' }));
 const tone = name => stories.filter(item => item.tone === name).length;
 
-async function openNews(page, path = '/news', { gate, width = 1440, language, broken = () => false } = {}) {
+async function openNews(page, path = '/news', { gate, width = 1440, language, broken = () => false, answer = () => ({}) } = {}) {
   await page.setViewportSize({ width, height: 900 });
   if (language) await page.addInitScript(value => localStorage.setItem('uz_stock_analyzer_language', value), language);
   const site = await openSite(page, '/market');
@@ -18,7 +18,7 @@ async function openNews(page, path = '/news', { gate, width = 1440, language, br
     const items = stories.filter(item => !region || item.regions.includes(region));
     return route.fulfill({ json: { ok: true, items: items.slice(0, limit), total: TOTAL, newest: stories[0].published_at, placed: stories.filter(item => item.regions.length).length, tones: { positive: tone('positive'), negative: tone('negative') },
       regions: Object.fromEntries(CODES.map(code => [code, stories.filter(item => item.regions.includes(code)).length])), latest: {}, period: { start: '2026-11-16', end: '2026-12-15' },
-      tickers: [{ ticker: 'HMKB', count: 45 }, { ticker: 'UZMK', count: 9 }], publishers: ['Kun.uz', 'Spot.uz'], publisher_counts: { 'Kun.uz': 18, 'Spot.uz': 72 } } });
+      tickers: [{ ticker: 'HMKB', count: 45 }, { ticker: 'UZMK', count: 9 }], publishers: ['Kun.uz', 'Spot.uz'], publisher_counts: { 'Kun.uz': 18, 'Spot.uz': 72 }, ...answer(url) } });
   });
   await page.goto(path);
   await expect(page.locator('.newsdesk-head')).toBeVisible();
@@ -137,8 +137,69 @@ test('sources show how much each has published, the largest first', async ({ pag
   await openNews(page);
   await page.locator('.publisher-trigger').click();
   await expect(page.locator('.publisher-options label')).toHaveText([/Spot\.uz72$/, /Kun\.uz18$/]);
-  await expect(page.locator('.publisher-actions')).toContainText('Включено 2 из 2 · 90 материалов');
+  await expect(page.locator('.publisher-actions')).toContainText('Включено 2 из 2 · 90 материалов за месяц');
+  // An answer kept from before the page named every source.
+  await expect(page.locator('.publisher-silent')).toHaveCount(0);
 });
+
+// Kun.uz has stories only in the month; two sources have none in either period.
+const quiet = url => ({ sources: ['Fitch Ratings', 'IMF News', 'Kun.uz', 'Spot.uz'],
+  ...(url.searchParams.get('days') === '7' ? { publishers: ['Spot.uz'], publisher_counts: { 'Spot.uz': 72 } } : {}) });
+const sourceBox = (page, name) => page.locator('.publisher-options label').filter({ hasText: name }).getByRole('checkbox');
+
+test('a source without news in the period stays in the list and says so', async ({ page }) => {
+  await openNews(page, '/news', { answer: quiet });
+  await page.locator('.publisher-trigger').click();
+  const rows = page.locator('.publisher-options label');
+  await expect(rows).toHaveText([/Spot\.uz72$/, /Kun\.uz18$/, /Fitch Ratings$/, /IMF News$/]);
+  await expect(page.locator('.publisher-actions')).toContainText('Включено 4 из 4 · 90 материалов за месяц');
+  await expect(page.locator('.publisher-silent')).toHaveText('Нет новостей за месяц');
+  await page.goto('/news?days=7');
+  await page.locator('.publisher-trigger').click();
+  await expect(rows).toHaveText([/Spot\.uz72$/, /Fitch Ratings$/, /IMF News$/, /Kun\.uz$/]);
+  await expect(page.locator('.publisher-actions')).toContainText('Включено 4 из 4 · 72 материала за неделю');
+  await expect(page.locator('.publisher-silent')).toHaveText('Нет новостей за неделю');
+});
+
+test('a source switched off in the week leaves the others of the month on', async ({ page }) => {
+  await openNews(page, '/news?days=7', { answer: quiet });
+  await page.locator('.publisher-trigger').click();
+  await sourceBox(page, 'Fitch Ratings').uncheck();
+  // Only what is off is dimmed; a silent source that is on stays readable.
+  const dimmed = name => page.locator('.publisher-options label').filter({ hasText: name }).locator('span').last().evaluate(el => getComputedStyle(el).opacity);
+  expect([await dimmed('Spot.uz'), await dimmed('IMF News'), await dimmed('Fitch Ratings')]).toEqual(['1', '1', '0.6']);
+  await expect(page.locator('.publisher-trigger span')).toHaveText('3');
+  await page.goto('/news');
+  await page.locator('.publisher-trigger').click();
+  await expect(page.locator('.publisher-actions')).toContainText('Включено 3 из 4 · 90 материалов за месяц');
+  await expect(sourceBox(page, 'Kun.uz')).toBeChecked();
+  await expect(sourceBox(page, 'Fitch Ratings')).not.toBeChecked();
+  await page.getByRole('button', { name: 'Выбрать все' }).click();
+  await expect(page.locator('.publisher-options input:checked')).toHaveCount(4);
+  await expect(page.locator('.publisher-trigger span')).toHaveText('Все');
+});
+
+test('a choice made in one period keeps what only another period lists', async ({ page }) => {
+  // «Old Wire» left the registry, its stories of the month did not.
+  await page.addInitScript(() => localStorage.getItem('uz_news_publishers') ?? localStorage.setItem('uz_news_publishers', JSON.stringify(['Old Wire', 'Spot.uz', 'IMF News'])));
+  await openNews(page, '/news?days=7', { answer: quiet });
+  await page.locator('.publisher-trigger').click();
+  await sourceBox(page, 'IMF News').uncheck();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('uz_news_publishers')))).toEqual(['Old Wire', 'Spot.uz']);
+});
+
+for (const [language, total, silent] of [['ru', '72 материала за неделю', 'Нет новостей за неделю'], ['en', '72 stories in a week', 'No news in a week'], ['uz', 'bir haftada 72 ta material', 'Bir haftada yangilik yo‘q']])
+  for (const width of [390, 1440]) test(`the list of sources fits and is worded in ${language} at ${width}px`, async ({ page }) => {
+    await openNews(page, '/news?days=7', { answer: quiet, language, width });
+    await page.locator('.publisher-trigger').click();
+    await expect(page.locator('.publisher-actions')).toContainText(total);
+    await expect(page.locator('.publisher-silent')).toHaveText(silent);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.SHOT) for (const theme of ['dark', 'light']) {
+      await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+      await page.locator('.publisher-panel').screenshot({ path: `${process.env.SHOT}-${language}-${width}-${theme}.png` });
+    }
+  });
 
 test('the line under the tabs stands under the open one and follows the mouse', async ({ page }) => {
   await openNews(page);
