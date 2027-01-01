@@ -45,9 +45,9 @@ const MINUTES = minuteTrades(DAYS.at(-1), []).concat(...DAYS.slice(-25).map((day
 
 /**
  * Answers for everything the page asks. `fail`: a set of path prefixes answered with 503,
- * which the test may change as it goes; `never`: the list has a share that has never traded; `kept`: the member's strategies.
+ * which the test may change as it goes; `admin`: the member is an administrator; `never`: the list has a share that has never traded; `kept`: the member's strategies.
  */
-export async function backtestApi(page, { member = false, theme = "light", language = "ru", fail = new Set(), never = false, kept = [], histories = {}, settings = {} } = {}) {
+export async function backtestApi(page, { member = false, admin = false, theme = "light", language = "ru", fail = new Set(), never = false, kept = [], histories = {}, settings = {} } = {}) {
   const calls = [];
   let nextId = 100;
   await page.addInitScript(([signedIn, colours, lang]) => {
@@ -84,7 +84,7 @@ export async function backtestApi(page, { member = false, theme = "light", langu
       return route.fulfill({ json: { ok: true, items: [...kept].sort((a, b) => b.id - a.id) } });
     }
     if (path.startsWith("/api/intraday/")) return route.fulfill({ json: { ...minutesPage(request.url(), LAST, MINUTES), minutes_from: DAYS.at(-25), market_minutes: LAST } });
-    if (path === "/api/auth/me") return member ? route.fulfill({ json: { user: MEMBER } }) : route.fulfill({ status: 401, json: {} });
+    if (path === "/api/auth/me") return member ? route.fulfill({ json: { user: { ...MEMBER, ...(admin && { is_admin: true }) } } }) : route.fulfill({ status: 401, json: {} });
     if (path.startsWith("/api/chart-drawings/")) return route.fulfill({ json: { ok: true, items: [], revision: 0 } });
     return route.fulfill({ json: {} });
   });

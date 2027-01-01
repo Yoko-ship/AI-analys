@@ -17,6 +17,7 @@ import hashlib
 import json
 import logging
 import sqlite3
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable, Sequence
@@ -128,8 +129,13 @@ def fingerprint(rule_code: str, ticker: str | None, metric: str | None) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
+def _new_run_id() -> str:
+    """Ids in the order the runs began: `started_at` is kept to the second, and two runs may share one."""
+    return f"{time.time_ns():016x}{uuid.uuid4().hex[:16]}"
+
+
 def start_run(trigger: str, trace_id: str | None = None) -> str:
-    run_id = uuid.uuid4().hex
+    run_id = _new_run_id()
     conn = _conn()
     try:
         conn.execute(
@@ -216,7 +222,7 @@ def list_runs(limit: int = 20) -> list[dict[str, Any]]:
     conn = _conn()
     try:
         return [dict(r) for r in conn.execute(
-            "SELECT * FROM audit_runs ORDER BY started_at DESC LIMIT ?", (limit,))]
+            "SELECT * FROM audit_runs ORDER BY started_at DESC, id DESC LIMIT ?", (limit,))]
     finally:
         conn.close()
 
@@ -238,7 +244,7 @@ def latest_run(status: str | None = None) -> dict[str, Any] | None:
         if status:
             sql += " AND status = ?"
             args.append(status)
-        row = conn.execute(sql + " ORDER BY started_at DESC LIMIT 1", args).fetchone()
+        row = conn.execute(sql + " ORDER BY started_at DESC, id DESC LIMIT 1", args).fetchone()
         return dict(row) if row else None
     finally:
         conn.close()

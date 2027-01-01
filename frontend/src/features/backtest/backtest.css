@@ -496,6 +496,8 @@ html[data-theme] body .bt-row .bt-switch.bt-switch:checked { background: var(--a
 /* The tour */
 .bt-tour-button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border-hover); border-radius: 10px; background: none; color: var(--text-secondary); font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.3; white-space: nowrap; cursor: pointer; }
 .bt-tour-button:hover { color: var(--text); border-color: var(--accent); }
+/* Beside the whole menu it is the first of the header's controls to give up its word; below, the menu is folded. */
+@media (min-width: 1180px) and (max-width: 1400px) { .bt-tour-button { width: 36px; justify-content: center; padding: 0; } .bt-tour-button span { display: none; } }
 .bt-tour { position: fixed; z-index: 1400; inset: 0; }
 .bt-tour > * { visibility: hidden; }
 .bt-tour.is-ready > * { visibility: visible; }

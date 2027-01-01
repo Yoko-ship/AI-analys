@@ -189,7 +189,7 @@ export const uz = {
     overbought: "ortiqcha sotib olingan", oversold: "ortiqcha sotilgan", neutral: "neytral", toAverage: "SMA(200) ga nisbatan",
     now: (ticker, sum) => `${ticker}: kunlik aylanma ${sum} so‘m`, rsiNow: (v) => `RSI hozir ${v}`, above: (v) => `SMA(200) dan ${v}% yuqori`, below: (v) => `SMA(200) dan ${v}% past`,
     applied: (name) => `«${name}» qo‘llandi`, opened: (ticker) => `${ticker} ochildi`, loading: (done, all) => `Tarixlar yuklanmoqda: ${all} dan ${done}`,
-    partly: (n) => `Yuklanmagan tarixlar: ${n}`, failed: "Taqqoslash uchun qog‘ozlar yuklanmadi",
+    partly: (n) => `Yuklanmagan tarixlar: ${n}`, loaded: (done, all) => `${all} tadan ${done} tasi yuklandi`, whenAll: "Sohalar bo‘yicha natija hammasi yuklangach chiqadi.", failed: "Taqqoslash uchun qog‘ozlar yuklanmadi",
     legend: "Chiziqni ko‘rsatish yoki yashirish", curves: "Kapital boshlanishga nisbatan, %",
   },
 

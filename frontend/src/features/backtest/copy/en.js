@@ -190,7 +190,7 @@ export const en = {
     overbought: "overbought", oversold: "oversold", neutral: "neutral", toAverage: "to SMA(200)",
     now: (ticker, sum) => `${ticker}: turnover ${sum} UZS a day`, rsiNow: (v) => `RSI now ${v}`, above: (v) => `${v}% above SMA(200)`, below: (v) => `${v}% below SMA(200)`,
     applied: (name) => `“${name}” is set`, opened: (ticker) => `${ticker} is open`, loading: (done, all) => `Loading histories: ${done} of ${all}`,
-    partly: (n) => `Histories not loaded: ${n}`, failed: "The securities to compare did not load",
+    partly: (n) => `Histories not loaded: ${n}`, loaded: (done, all) => `Securities loaded: ${done} of ${all}`, whenAll: "The result by industry appears once all of them have loaded.", failed: "The securities to compare did not load",
     legend: "Show or hide the line", curves: "Capital in % from the start",
   },
 

@@ -50,7 +50,9 @@ html[data-theme] .topbar .topbar-nav-btn:focus-visible {
 }
 @media (prefers-reduced-motion: reduce) { .topbar { transition: none; } }
 @media (min-width: 1180px) {
-  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 24px; }
+  /* The menu stands in the middle while there is room; with less it moves aside, and never under
+     the brand or the controls, whose columns keep what they need. */
+  .topbar { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); gap: 24px; }
   .topbar .topbar-brand { justify-self: start; }
   .topbar .topbar-nav { justify-self: center; }
 }

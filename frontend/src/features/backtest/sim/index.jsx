@@ -66,14 +66,16 @@ export function Simulation({ address, onAddress, settings, onRetrySettings = nul
   const restart = () => { hide(); told(again()); }, renew = (terms) => { hide(); told(anew(terms)); };
   const { game, prefs, phase, trouble } = state, sim = game?.sim || null, close = sim?.bars.at(-1).close;
   const calendar = React.useMemo(() => (game ? calendarOf(game, copy, lang) : null), [game, copy, lang]);
-  const [ticket, putTicket] = React.useState(NEW_TICKET), [tab, setTab] = React.useState("account"), [seen, setSeen] = React.useState(null), [drawing, setDrawing] = React.useState(false), [wrong, setWrong] = React.useState(0);
+  const [ticket, putTicket] = React.useState(NEW_TICKET), [tab, setTab] = React.useState("account"), [seen, setSeen] = React.useState(null), [drawing, setDrawing] = React.useState(false), [faults, setFaults] = React.useState({});
   // Another game is another order: a sale left over has nothing to sell.
   React.useEffect(() => { putTicket(NEW_TICKET); setSeen(null); }, [game?.id]);
   const [height, setHeight] = usePanelHeight("uz_backtest_sim_height", REPORT);
   const order = React.useMemo(() => (sim ? orderOf(ticket, close) : null), [sim, ticket, close]);
   const figures = React.useMemo(() => (sim ? preview(sim, order) : null), [sim, order]);
   const account = settings ? accountOf(address, settings) : address.account;
-  const onWrong = React.useCallback((is) => setWrong((count) => count + (is ? 1 : -1)), []);
+  /** What is wrong by field: its own words, or true where the field says it itself. */
+  const onWrong = React.useCallback((field, why) => setFaults((all) => ({ ...all, [field]: why })), []);
+  const all = Object.values(faults), wrong = all.find((why) => typeof why === "string") || all.some(Boolean);
   const amountRef = React.useRef(null), goalRef = React.useRef(null), positionRef = React.useRef(null), searchRef = React.useRef(null), chartRef = React.useRef(null), goalWidget = React.useRef(null), endRef = React.useRef(null), spotRef = React.useRef(null);
 
   const setTicket = (change) => putTicket((now) => changeTicket(now, change, figures));
@@ -83,16 +85,16 @@ export function Simulation({ address, onAddress, settings, onRetrySettings = nul
     const what = `${sim?.day} ${order?.side} ${order?.type}`, at = performance.now();
     if ((sentLast.current.what === what && at - sentLast.current.at < DOUBLE_MS) || !sim || wrong || figures.error || !session.place(order)) return;
     sentLast.current = { what, at };
-    const { side, type } = order;
-    toast(figures.met ? words.sent.met(words.ticket.types[type]) : isPriced(type) ? words.sent.priced(words.ticket.types[type], plain(order.price, lang, order.price < 1 ? 4 : 2)) : type === "rsi" ? words.sent.rsi(side, order.above, plain(order.rsi, lang)) : words.sent.market(side, sizeText(ticket, figures, words, lang)));
+    const { side, type } = order, slow = figures.days > 1;
+    toast(figures.met ? words.sent.met(words.ticket.types[type], slow) : isPriced(type) ? words.sent.priced(words.ticket.types[type], plain(order.price, lang, order.price < 1 ? 4 : 2)) : type === "rsi" ? words.sent.rsi(side, order.above, plain(order.rsi, lang)) : words.sent.market(side, sizeText(ticket, figures, words, lang), slow));
     putTicket(sentTicket);
     // The keys of the time work again at once.
     if (document.activeElement?.matches("input")) document.activeElement.blur();
   };
   const quickSell = (pct) => {
-    const ticket = { ...orderOf(NEW_TICKET, close), side: "sell", amount: pct, bracket: null }, { error } = preview(sim, ticket);
+    const ticket = { ...orderOf(NEW_TICKET, close), side: "sell", amount: pct, bracket: null }, { error, days } = preview(sim, ticket), said = words.sent.quick(pct, days > 1);
     if (error) toast(error.text[lang]);
-    else if (session.place(ticket)) toast(sim.orders.some(({ side, type }) => side === "buy" && type === "market") ? `${words.sent.quick(pct)}. ${words.sent.buying}` : words.sent.quick(pct));
+    else if (session.place(ticket)) toast(sim.orders.some(({ side, type }) => side === "buy" && type === "market") ? `${said}. ${words.sent.buying}` : said);
   };
   const withdraw = ({ id, pair }) => {
     const both = pair && sim.orders.filter((one) => one.pair === pair).length > 1;
@@ -133,7 +135,7 @@ export function Simulation({ address, onAddress, settings, onRetrySettings = nul
   }, [phase, hide]);
 
   const value = { state, session, game, sim, calendar, prefs, prefer: session.prefer, address, setAddress: onAddress, account, securities: securities || NOTHING, asking, played: game ? playedOf(game) : prefs.pick, choose, startWith, stay, restart, renew, copy, words, lang,
-    ticket, order, figures, setTicket, wrong: wrong > 0, onWrong, send, quickSell, withdraw, takeLot, chooseShare, openGoal, amountRef, goalRef,
+    ticket, order, figures, setTicket, wrong, faults, onWrong, send, quickSell, withdraw, takeLot, chooseShare, openGoal, amountRef, goalRef,
     landed, goalWidget, positionRef, endRef, seen, showTrade, height: phone ? 220 : Math.max(LEAST, height - BESIDE) };
   return (
     <SimProvider value={value}>

@@ -1,4 +1,6 @@
 const sides = { buy: "sotib olish", sell: "sotish" };
+/** `slow`: it takes more than a day. */
+const fills = (slow) => (slow ? "keyingi kundan bajarila boshlaydi" : "keyingi kun ochilishida bajariladi");
 const compared = (above, level) => `RSI ${level} dan ${above ? "yuqori" : "past"} bo‘lganda`;
 
 export const uz = {
@@ -10,6 +12,8 @@ export const uz = {
     toNow: (change) => `joriy narxga nisbatan ${change}`,
     waits: { limit: { buy: "pasayishni kutadi", sell: "o‘sishni kutadi" }, stop: { buy: "yorib o‘tishda kirish", sell: "tushishdan himoya" } },
     met: "narx bu darajaga yetib bo‘lgan: narx qaytmasa, buyurtma keyingi kun ochilishida bajariladi",
+    // With how long it takes beside them: they do not say when.
+    slow: { met: "narx bu darajaga yetib bo‘lgan", rsiRule: "Har kuni yopilishda tekshiriladi.", rsiMet: "Shart allaqachon bajarilgan." },
     capped: (n) => `Pul ${n} donaga yetadi`,
     rsiWhen: "RSI(14)", above: "yuqori", below: "past", rsiNow: "Hozir RSI", rsiUnknown: "RSI hali hisoblanmaydi: kunlar kam.",
     rsiRule: "Har kuni yopilishda tekshiriladi, keyingi kuni bajariladi.", rsiMet: "Shart allaqachon bajarilgan: buyurtma keyingi kun ochilishida bajariladi.",
@@ -24,17 +28,17 @@ export const uz = {
     },
     size: { pct: { buy: (pct) => `pulning ${pct}% iga`, sell: (pct) => (pct === "100" ? "butun pozitsiyani" : `pozitsiyaning ${pct}% ini`) }, sum: (sum) => `${sum} so‘mga`, shares: (n) => `${n} dona` },
     send: (side, what) => `${what[0].toUpperCase()}${what.slice(1)} ${side === "buy" ? "sotib olish" : "sotish"}`,
-    wrong: "Belgilangan maydonni tuzating",
+    wrong: "Belgilangan maydonni tuzating", tooMuch: "100% dan oshmasin",
     kind: { limit: "limit", stop: "stop", rsi: (above, level) => `RSI ${above ? ">" : "<"} ${level}` },
     keys: "Enter — yuborish",
   },
   sent: {
-    market: (side, what) => `Buyurtma qabul qilindi: ${what} ${sides[side]} — keyingi kun ochilishida bajariladi`,
+    market: (side, what, slow) => `Buyurtma qabul qilindi: ${what} ${sides[side]} — ${fills(slow)}`,
     priced: (type, price) => `«${type}» buyurtmasi ${price} so‘mga qo‘yildi — narxni kutadi`,
-    met: (type) => `«${type}» buyurtmasi qabul qilindi: narx darajaga yetgan, keyingi kun ochilishida bajariladi`,
+    met: (type, slow) => `«${type}» buyurtmasi qabul qilindi: narx darajaga yetgan, ${fills(slow)}`,
     rsi: (side, above, level) => `Buyurtma qabul qilindi: ${compared(above, level)} ${sides[side]}`,
     buying: "Xarid hali davom etmoqda — uni «Buyurtmalar»da bekor qilish mumkin.",
-    quick: (pct) => (pct === 100 ? "Butun pozitsiyani sotish — keyingi kun ochilishida" : `Pozitsiyaning ${pct}% ini sotish — keyingi kun ochilishida`),
+    quick: (pct, slow) => `${pct === 100 ? "Butun pozitsiyani" : `Pozitsiyaning ${pct}% ini`} sotish — ${slow ? "keyingi kundan, bir necha kun davomida" : "keyingi kun ochilishida"}`,
     cancelled: "Buyurtma bekor qilindi", cancelledPair: "Stop va teyk bekor qilindi",
   },
   happened: {

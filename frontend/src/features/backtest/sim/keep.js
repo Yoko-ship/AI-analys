@@ -3,8 +3,10 @@
 const GAME = "uz_backtest_sim", PREFS = "uz_backtest_sim_prefs";
 const VERSION = 1;
 
-/** `pick`: the share chosen, or null for one by lot, which alone is kept secret. */
-export const DEFAULTS = { start: "3y", pick: null, pauseOnEvents: true, goalPct: 25, pace: 1 };
+/** `pick`: the share chosen, or null for one by lot, which alone is kept secret. `drawn`: the shares played
+ * before, sealed by the server, which draws none of them again. */
+export const DEFAULTS = { start: "3y", pick: null, pauseOnEvents: true, goalPct: 25, pace: 1, drawn: null };
+const LONGEST_MEMO = 600;
 export const STARTS = ["3y", "2y", "1y", "random"];
 export const GOAL = { min: 1, max: 1000 };
 
@@ -39,6 +41,7 @@ export function readPrefs(storage) {
     start: STARTS.includes(kept.start) ? kept.start : DEFAULTS.start, pick: typeof kept.pick === "string" ? kept.pick : null,
     goalPct: kept.goalPct >= GOAL.min && kept.goalPct <= GOAL.max ? kept.goalPct : DEFAULTS.goalPct,
     pace: [0, 1, 2].includes(kept.pace) ? kept.pace : DEFAULTS.pace,
+    drawn: typeof kept.drawn === "string" && kept.drawn && kept.drawn.length <= LONGEST_MEMO ? kept.drawn : null,
   };
 }
 export const writePrefs = (storage, prefs) => write(storage, PREFS, prefs);

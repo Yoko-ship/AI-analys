@@ -306,13 +306,14 @@ export function finish(state) {
   return state.over ? state : { ...close(state), hold: withoutBars(close(holderOf(state))) };
 }
 
+export const AMOUNT_NEEDED = copy("Укажите количество больше нуля", "Noldan katta miqdor kiriting", "Enter an amount above zero");
 const ERRORS = {
   over: copy("Симуляция окончена", "Simulyatsiya tugadi", "The simulation is over"),
   nothing: copy("Нет бумаг для продажи", "Sotish uchun qog‘oz yo‘q", "There are no shares to sell"),
   listed: copy("Все бумаги уже в заявках", "Hamma qog‘oz buyurtmalarda", "All the shares are already in orders"),
   price: copy("Укажите цену больше нуля", "Noldan katta narx kiriting", "Enter a price above zero"),
   rsi: copy("RSI от 1 до 99", "RSI 1 dan 99 gacha", "RSI from 1 to 99"),
-  amount: copy("Укажите количество больше нуля", "Noldan katta miqdor kiriting", "Enter an amount above zero"),
+  amount: AMOUNT_NEEDED,
   bracket: copy("Укажите стоп-лосс или тейк-профит", "Stop-loss yoki teyk-profitni kiriting", "Enter a stop-loss or a take-profit"),
   money: copy("Не хватает денег", "Pul yetarli emas", "Not enough money"),
   ordered: copy("Все деньги уже в заявках", "Hamma pul buyurtmalarda", "All the money is already in orders"),

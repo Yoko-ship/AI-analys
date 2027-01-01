@@ -115,7 +115,7 @@ export function createSession({ ask, storage, clock = browserClock, onBegin = ()
     const { account, settings, ...rest } = asked;
     set({ phase: now.game ? now.phase : "starting", busy: true, starting: true, trouble: null, card: null });
     try {
-      const answer = await ask.start(rest);
+      const { drawn } = now.prefs, answer = await ask.start(drawn ? { ...rest, drawn } : rest);
       if (mine !== turn) return false;
       if (!answer.past?.length || !answer.past.every(isDay)) throw Object.assign(new Error("incomplete start"), { status: 503 });
       const sim = createSimulation({ account, settings, past: answer.past });
@@ -124,7 +124,7 @@ export function createSession({ ask, storage, clock = browserClock, onBegin = ()
       left = old && { game: old, undo, pick: now.prefs.pick };
       set({ phase: "ready", busy: false, starting: false,
         game: { id: `${Date.now().toString(36)}-${games}`, setup: { ticker: rest.ticker ?? null, hidden: rest.hidden, start: rest.start }, hidden: answer.hidden, security: answer.security, about: answer.about || null, dates: null, token: answer.token, daysLeft: answer.days_left, won: false, sim } });
-      choose({ pick: rest.ticker ?? null });
+      choose({ pick: rest.ticker ?? null, drawn: answer.drawn ?? now.prefs.drawn });
       save();
       return Boolean(left);
     } catch (error) {

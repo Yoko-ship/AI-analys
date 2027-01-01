@@ -15,17 +15,26 @@ const SAID = {
 const ANY = 1e12;
 
 /**
+ * What is wrong with what is typed: "number" (it is none), "low", "high", "whole" (a part where only whole
+ * ones go), or null. `left`: as in fieldProblem.
+ */
+export function faultOf(text, { min, max, whole = false, optional = false }, left) {
+  const number = parseNumber(text), lowest = optional ? Math.min(0, min ?? 0) : min;
+  // An empty field takes its number back when it is left.
+  if (number === null) return null;
+  const fault = Number.isNaN(number) ? "number" : number < (lowest ?? -Infinity) ? "low" : number > (max ?? Infinity) ? "high" : whole && !Number.isInteger(number) ? "whole" : null;
+  const clean = String(text ?? "").replace(/\s/g, "");
+  const typing = (HALF_TYPED.test(clean) && !(clean.startsWith("-") && lowest >= 0)) || (number > 0 && number < lowest);
+  return !left && typing ? null : fault;
+}
+
+/**
  * Why what is typed cannot be used, with what can, or null. `left`: the field has been left,
  * so a number half typed («1» of «1 000») is not one any more. `kept`: the last good value is
  * still what counts, and that is said. `name`: said short, as «Комиссия: от 0 до 10».
  */
 export function fieldProblem(text, { min, max, whole = false, optional = false, value, lang, kept = true, name = null }, left) {
-  const number = parseNumber(text), lowest = optional ? Math.min(0, min ?? 0) : min;
-  // An empty field takes its number back when it is left.
-  if (number === null || (number >= (lowest ?? -Infinity) && number <= (max ?? Infinity) && (!whole || Number.isInteger(number)))) return null;
-  const clean = String(text ?? "").replace(/\s/g, "");
-  const typing = (HALF_TYPED.test(clean) && !(clean.startsWith("-") && lowest >= 0)) || (number > 0 && number < lowest);
-  if (!left && typing) return null;
+  if (!faultOf(text, { min, max, whole, optional }, left)) return null;
   const say = SAID[lang] || SAID.ru, shown = (one) => numberText(one, lang, { grouped: true });
   if (name) return `${name}: ${say.between(shown(optional ? min || 0 : min), shown(max))}`;
   const range = min <= -ANY && max >= ANY ? say.number : say.range(whole, shown(optional ? min || 0 : min), shown(max));

@@ -39,7 +39,7 @@ export async function simulationApi(page, { length = 40, days = {}, sim: given =
     starts.push(Object.fromEntries(query));
     if (await refused(route, "start")) return;
     const past = Array.from({ length: WARM + 1 }, (_, i) => dayOf(i - WARM, { ...sim, hidden }));
-    await route.fulfill({ headers: { "Cache-Control": "no-store" }, json: { ok: true, token: `${hidden}.0`, hidden, security: hidden ? null : { ...SHARE, ticker: query.get("ticker") || SHARE.ticker }, shown: 60, about: hidden ? null : sim.about, past, days_left: sim.length } });
+    await route.fulfill({ headers: { "Cache-Control": "no-store" }, json: { ok: true, token: `${hidden}.0`, hidden, security: hidden ? null : { ...SHARE, ticker: query.get("ticker") || SHARE.ticker }, shown: 60, drawn: `memo-${starts.length}`, about: hidden ? null : sim.about, past, days_left: sim.length } });
   });
   await page.route("**/api/backtest/simulation/next?**", async (route) => {
     const [hidden, before] = new URL(route.request().url()).searchParams.get("token").split("."), n = Number(before) + 1, over = n === sim.length;

@@ -157,7 +157,7 @@ export function TourProvider({ copy, children }) {
   return (
     <TourContext.Provider value={value}>
       {children}
-      {slot && createPortal(<button type="button" className="bt-tour-button" ref={button} onClick={start} data-testid="bt-tour-start" aria-label={copy.open}><Icon name="circle-help" size={17} /><span>{copy.open}</span></button>, slot)}
+      {slot && createPortal(<button type="button" className="bt-tour-button" ref={button} onClick={start} data-testid="bt-tour-start" aria-label={copy.open} title={copy.open}><Icon name="circle-help" size={17} /><span>{copy.open}</span></button>, slot)}
       {steps && <Overlay steps={steps} onEnd={end} copy={copy} />}
     </TourContext.Provider>
   );

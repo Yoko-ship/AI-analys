@@ -45,9 +45,12 @@ export class MarkerLabelsPrimitive {
     });
   }
 
-  attached({ chart, series }) { this._chart = chart; this._series = series; }
+  attached({ chart, series, requestUpdate }) { this._chart = chart; this._series = series; this._redraw = requestUpdate; }
 
-  detached() { this._chart = this._series = null; }
+  detached() { this._chart = this._series = this._redraw = null; }
+
+  /** Another background for the framed ones, with the theme. */
+  setSurface(surface) { this._look = { ...this._look, surface }; this._redraw?.(); }
 
   paneViews() { return [{ zOrder: () => "top", renderer: () => ({ draw: (target) => this._draw(target) }) }]; }
 

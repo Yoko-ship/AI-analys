@@ -529,3 +529,43 @@ for (const theme of ["light", "dark"]) {
     await expect.poll(async () => (await volumePane(page)).arrows.length).toBe(0);
   });
 }
+
+/** How many pixels of the chart are of exactly this colour: the chart itself is clear, so only the frames of the results are filled with it. */
+const filled = (page, colour) => page.getByTestId("bt-chart").evaluate((stage, name) => {
+  const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  probe.fillStyle = name;
+  probe.fillRect(0, 0, 1, 1);
+  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+  let count = 0;
+  for (const canvas of stage.querySelectorAll(".lw-canvas-surface canvas")) {
+    if (!canvas.width || !canvas.height) continue;
+    const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && data[i] === r && data[i + 1] === g && data[i + 2] === b) count += 1;
+  }
+  return count;
+}, colour);
+const panelColour = (page) => page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--panel").trim());
+
+for (const first of ["dark", "light"]) {
+  test(`the results on the chart change their background with the theme, from ${first}, and the view stays`, async ({ page }) => {
+    await backtestApi(page, { theme: first });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openBacktest(page, "?t=HMKB&per=3y&s=trsi");
+    // A view of the reader's own.
+    await page.getByTestId("bt-chart").locator(".lw-canvas").focus();
+    await page.keyboard.press("+");
+    await page.keyboard.press("+");
+    await page.waitForTimeout(400);
+    const places = () => page.locator(".bt-event-badge").evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().x)));
+    const before = await panelColour(page), view = await places();
+    expect(view.length).toBeGreaterThan(0);
+    await expect.poll(() => filled(page, before)).toBeGreaterThan(100);
+    await page.locator(".theme-switch").click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", first === "dark" ? "light" : "dark");
+    await expect.poll(() => panelColour(page)).not.toBe(before);
+    // White is also in a letter or two of the dark chart; a frame has hundreds.
+    await expect.poll(() => filled(page, before)).toBeLessThan(20);
+    expect(await filled(page, await panelColour(page))).toBeGreaterThan(100);
+    expect(await places()).toEqual(view);
+  });
+}

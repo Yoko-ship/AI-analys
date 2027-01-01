@@ -12,6 +12,9 @@ from server.backtest.settings import settings
 SHOWN = 60          # days on the chart before the first move
 RANDOM_LEFT = 250   # the fewest days a random start leaves
 SELLABLE = 2        # the least liquidity a share drawn by lot has on the day it starts
+# A share too quiet on the day asked for begins on its first lively one within so many sessions (about three
+# months of three years, one of a year): one quiet day would take it out of the lot.
+LATER = {'3y': 60, '2y': 60, '1y': 20}
 Start = Literal['3y', '2y', '1y', 'random']
 
 
@@ -40,12 +43,18 @@ def start_index(dates: Sequence[str], start: Start, first: int) -> int:
 
 def drawn_starts(candles: Sequence[list], market_days: Sequence[str], verified: int) -> dict[str, tuple[int, ...]]:
     """For every start a reader may ask for, the days a share drawn by lot can begin on:
-    after its last unexplained jump, and not hard to buy and sell on the day itself."""
+    after its last unexplained jump, and not hard to buy and sell on the day itself: every such
+    day for a random start, else the first one from the day asked for."""
     if verified <= SHOWN + RANDOM_LEFT:
         return {start: () for start in get_args(Start)}
     dates, first = [c[0] for c in candles], SHOWN - 1 + len(candles) - verified
 
     def sellable(at: int) -> bool:
         return liquidity.level_at(candles, market_days, dates[at])['level'] >= SELLABLE
-    return {start: tuple(filter(sellable, range(first, len(dates) - RANDOM_LEFT) if start == 'random' else (start_index(dates, start, first),)))
+
+    def soon(start: Start) -> tuple[int, ...]:
+        asked = start_index(dates, start, first)
+        found = next(filter(sellable, range(asked, min(asked + LATER[start], len(dates) - 2) + 1)), None)
+        return () if found is None else (found,)
+    return {start: tuple(filter(sellable, range(first, len(dates) - RANDOM_LEFT))) if start == 'random' else soon(start)
             for start in get_args(Start)}

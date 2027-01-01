@@ -1,6 +1,8 @@
 import { plural } from "../../../../lib/plural.js";
 
 const sides = { buy: "купить", sell: "продать" };
+/** `slow`: it takes more than a day. */
+const fills = (slow) => (slow ? "начнёт исполняться со следующего дня" : "исполнится по открытию следующего дня");
 const compared = (above) => (above ? "выше" : "ниже");
 
 export const ru = {
@@ -12,6 +14,8 @@ export const ru = {
     toNow: (change) => `${change} к текущей цене`,
     waits: { limit: { buy: "ждёт снижения", sell: "ждёт роста" }, stop: { buy: "вход на пробое", sell: "защита от падения" } },
     met: "цена уже достигла этого уровня: заявка исполнится по открытию следующего дня, если цена не вернётся",
+    // With how long it takes beside them: they do not say when.
+    slow: { met: "цена уже достигла этого уровня", rsiRule: "Проверяется каждый день по закрытию.", rsiMet: "Условие уже выполнено." },
     capped: (n) => `Денег хватит на ${n} шт`,
     rsiWhen: "RSI(14)", above: "выше", below: "ниже", rsiNow: "Сейчас RSI", rsiUnknown: "RSI пока не посчитать: мало дней.",
     rsiRule: "Проверяется каждый день по закрытию, исполняется на следующий день.", rsiMet: "Условие уже выполнено: заявка исполнится на следующий день по открытию.",
@@ -26,17 +30,17 @@ export const ru = {
     },
     size: { pct: { buy: (pct) => `на ${pct}% денег`, sell: (pct) => (pct === "100" ? "всю позицию" : `${pct}% позиции`) }, sum: (sum) => `на ${sum} сум`, shares: (n) => `${n} шт` },
     send: (side, what) => `${side === "buy" ? "Купить" : "Продать"} ${what}`,
-    wrong: "Исправьте выделенное поле",
+    wrong: "Исправьте выделенное поле", tooMuch: "Не больше 100%",
     kind: { limit: "лимит", stop: "стоп", rsi: (above, level) => `RSI ${above ? ">" : "<"} ${level}` },
     keys: "Enter — отправить",
   },
   sent: {
-    market: (side, what) => `Заявка принята: ${sides[side]} ${what} — исполнится по открытию следующего дня`,
+    market: (side, what, slow) => `Заявка принята: ${sides[side]} ${what} — ${fills(slow)}`,
     priced: (type, price) => `Заявка «${type}» выставлена по ${price} сум — ждёт цены`,
-    met: (type) => `Заявка «${type}» принята: уровень уже достигнут, исполнится по открытию следующего дня`,
+    met: (type, slow) => `Заявка «${type}» принята: уровень уже достигнут, ${fills(slow)}`,
     rsi: (side, above, level) => `Заявка принята: ${sides[side]}, когда RSI ${compared(above)} ${level}`,
     buying: "Покупка ещё набирается — отменить её можно в «Заявках».",
-    quick: (pct) => (pct === 100 ? "Продать всю позицию — по открытию следующего дня" : `Продать ${pct}% позиции — по открытию следующего дня`),
+    quick: (pct, slow) => `Продать ${pct === 100 ? "всю позицию" : `${pct}% позиции`} — ${slow ? "со следующего дня, за несколько дней" : "по открытию следующего дня"}`,
     cancelled: "Заявка отменена", cancelledPair: "Стоп и тейк отменены",
   },
   happened: {

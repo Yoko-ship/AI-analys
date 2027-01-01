@@ -61,10 +61,11 @@ async def _played(answer) -> Response:
 
 @router.get('/api/backtest/simulation')
 async def api_backtest_simulation(ticker: str | None = Query(default=None, max_length=16), hidden: bool = True,
-                                  start: simulation.Start = '3y', lang: Lang = 'ru') -> Response:
-    """The days before the first move, and the token that gives the next one. Without a ticker: any share that trades."""
+                                  start: simulation.Start = '3y', drawn: str | None = None, lang: Lang = 'ru') -> Response:
+    """The days before the first move, and the token that gives the next one. Without a ticker: any share that
+    trades, but those played before, which the `drawn` of the last start tells."""
     ticker = ticker.strip().upper() if ticker else None
-    return await _played(simulation.begin(await _market(), ticker=ticker or None, hidden=hidden, start=start, lang=lang))
+    return await _played(simulation.begin(await _market(), ticker=ticker or None, hidden=hidden, start=start, lang=lang, memo=drawn))
 
 
 @router.get('/api/backtest/simulation/next')

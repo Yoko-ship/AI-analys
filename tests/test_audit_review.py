@@ -110,6 +110,19 @@ def test_the_summary_says_what_was_read_and_what_moved_since_the_run_before(cata
     assert got['fixed'] == 1 and got['new'] >= 2 and got['reloaded'] == 0
 
 
+def test_runs_begun_within_one_second_keep_their_order(catalog, monkeypatch):
+    """Times are kept to the second: the run before was taken for the latest, and what was fixed since it was lost."""
+    monkeypatch.setattr(store, '_now', lambda: '2027-01-01T10:00:00+00:00')
+    record(shifted(), gap('2022A'))
+    runs = [store.start_run('test') for _ in range(6)]
+    store.resolve_missing(runs[-1], {store.fingerprint(f.rule_code, f.ticker, f.metric) for f in (shifted(),)})
+    monkeypatch.setattr(store, '_now', lambda: '2027-01-01T10:00:01+00:00')
+    store.finish_run(runs[-1], status='ok', instruments=1, rules_run=1, counts={}, duration_ms=1)
+    assert [r['id'] for r in store.list_runs(6)] == runs[::-1]
+    assert store.latest_run()['id'] == runs[-1]
+    assert review.registry()['summary']['fixed'] == 1
+
+
 def test_the_finding_keeps_the_lines_the_reports_agree_with():
     from audit import filed_lines
 

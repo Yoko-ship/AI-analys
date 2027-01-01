@@ -1,4 +1,6 @@
 const sides = { buy: "buy", sell: "sell" };
+/** `slow`: it takes more than a day. */
+const fills = (slow) => (slow ? "starts to fill the next day" : "fills at the next day’s open");
 const compared = (above) => (above ? "above" : "below");
 
 export const en = {
@@ -10,6 +12,8 @@ export const en = {
     toNow: (change) => `${change} from the current price`,
     waits: { limit: { buy: "waits for a fall", sell: "waits for a rise" }, stop: { buy: "enters on a breakout", sell: "protects from a fall" } },
     met: "the price is already past this level: the order fills at the next day’s open unless the price comes back",
+    // With how long it takes beside them: they do not say when.
+    slow: { met: "the price is already past this level", rsiRule: "Checked at every close.", rsiMet: "The condition is already met." },
     capped: (n) => `The money buys ${n} sh`,
     rsiWhen: "RSI(14)", above: "above", below: "below", rsiNow: "RSI is now", rsiUnknown: "RSI cannot be counted yet: too few days.",
     rsiRule: "Checked at every close, filled the next day.", rsiMet: "The condition is already met: the order fills at the next day’s open.",
@@ -24,17 +28,17 @@ export const en = {
     },
     size: { pct: { buy: (pct) => `with ${pct}% of the money`, sell: (pct) => (pct === "100" ? "the whole position" : `${pct}% of the position`) }, sum: (sum) => `for ${sum} UZS`, shares: (n) => `${n} sh` },
     send: (side, what) => `${side === "buy" ? "Buy" : "Sell"} ${what}`,
-    wrong: "Correct the marked field",
+    wrong: "Correct the marked field", tooMuch: "No more than 100%",
     kind: { limit: "limit", stop: "stop", rsi: (above, level) => `RSI ${above ? ">" : "<"} ${level}` },
     keys: "Enter sends it",
   },
   sent: {
-    market: (side, what) => `Order accepted: ${sides[side]} ${what} — fills at the next day’s open`,
+    market: (side, what, slow) => `Order accepted: ${sides[side]} ${what} — ${fills(slow)}`,
     priced: (type, price) => `${type} order placed at ${price} UZS — waiting for the price`,
-    met: (type) => `${type} order accepted: the level is already reached, it fills at the next day’s open`,
+    met: (type, slow) => `${type} order accepted: the level is already reached, it ${fills(slow)}`,
     rsi: (side, above, level) => `Order accepted: ${sides[side]} when RSI is ${compared(above)} ${level}`,
     buying: "A purchase is still going on — withdraw it in “Orders”.",
-    quick: (pct) => (pct === 100 ? "Sell the whole position — at the next day’s open" : `Sell ${pct}% of the position — at the next day’s open`),
+    quick: (pct, slow) => `Sell ${pct === 100 ? "the whole position" : `${pct}% of the position`} — ${slow ? "from the next day, over several days" : "at the next day’s open"}`,
     cancelled: "Order cancelled", cancelledPair: "Stop and take cancelled",
   },
   happened: {

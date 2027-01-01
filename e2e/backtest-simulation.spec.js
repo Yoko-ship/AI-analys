@@ -62,6 +62,81 @@ test("an order at the market is filled at the next day's opening", async ({ page
   expect(await chart(page).getAttribute("data-lines")).toBe("Средняя цена");
 });
 
+/** With the limit of a tenth of a day's turnover a million fills in this many days. */
+const slow = (count, days) => Object.fromEntries(Object.entries(flatDays(count)).map(([n, one]) => [n, { ...one, typical: 1e7 / days }]));
+const LIMITED = "?mode=sim&cap=1000000&fee=0&slip=0";
+
+for (const [days, said] of [[6, "Исполнится примерно за 6 дней."], [400, "Исполнение займёт дольше года."]]) {
+  test(`an order that takes ${days} days says so once, and promises no next day`, async ({ page }) => {
+    await simulationApi(page, { days: slow(20, days) });
+    await openSimulation(page, LIMITED);
+    expect(await text(page, "sim-figures")).toBe(`Спишется 1 000 000 сум, около 10 000 шт по 100. Комиссия 0 сум. ${said}`);
+    // A level already passed, and RSI already met (without a loss it is 100).
+    await type(page, "limit");
+    await page.getByTestId("sim-price").fill("110");
+    expect(await text(page, "sim-figures")).toContain("+10% к текущей цене · цена уже достигла этого уровня. ");
+    await expect(page.getByTestId("sim-figures")).toContainText(said);
+    await expect(page.getByTestId("sim-figures")).not.toContainText("следующ");
+    await type(page, "rsi");
+    await expect(page.getByTestId("sim-figures")).not.toContainText("следующ");
+    await type(page, "market");
+    await send(page);
+    await expect(page.getByTestId("bt-toast")).toHaveText("Заявка принята: купить на 100% денег — начнёт исполняться со следующего дня");
+  });
+}
+
+test("an order that cannot be sent has no time to be filled at", async ({ page }) => {
+  await simulationApi(page, { days: slow(20, 6) });
+  await openSimulation(page, LIMITED);
+  const silent = async (why) => {
+    await expect(page.getByTestId("sim-why")).toHaveText(why);
+    await expect(page.getByTestId("sim-figures")).not.toContainText(/исполн/i);
+    await expect(page.getByTestId("sim-days")).toHaveCount(0);
+  };
+  await page.getByTestId("sim-amount").fill("0");
+  await silent("Укажите количество больше нуля");
+  await side(page, "sell");
+  await silent("Нет бумаг для продажи");
+  await side(page, "buy");
+  await type(page, "limit");
+  await page.locator(".sim-amount [data-value=shares]").click();
+  await page.getByTestId("sim-amount").fill("999999");
+  await silent("Не хватает денег");
+  await expect(page.getByTestId("sim-price-note"), "how far the price is stays").toHaveText("-3% к текущей цене");
+});
+
+for (const [language, path, zero, most, whole] of [["ru", "", "Укажите количество больше нуля", "Не больше 100%", "Исправьте выделенное поле"], ["uz", "/uz", "Noldan katta miqdor kiriting", "100% dan oshmasin", "Belgilangan maydonni tuzating"], ["en", "", "Enter an amount above zero", "No more than 100%", "Correct the marked field"]]) {
+  test(`an amount that is no amount: said in words, once, with nothing counted from the number before (${language})`, async ({ page }) => {
+    await simulationApi(page, { days: flatDays(20), language });
+    await page.goto(`${path}/backtest${FREE}`);
+    await chart(page).waitFor();
+    const amount = page.getByTestId("sim-amount"), counted = plain(await page.getByTestId("sim-figures").innerText()), label = await page.getByTestId("sim-send").innerText();
+    for (const [typed, said] of [["-5", zero], ["abc", zero], ["150", most]]) {
+      await amount.fill(typed);
+      await expect(page.getByTestId("sim-why")).toHaveText(said);
+      await expect(page.getByTestId("bt-wrong"), "not said twice").toHaveCount(0);
+      await expect(amount).toHaveAttribute("aria-invalid", "true");
+      await expect(amount).toHaveAccessibleDescription(said);
+      await expect(page.locator(".sim-ticket .sim-quick [aria-pressed=true]"), "no share is chosen").toHaveCount(0);
+      await expect(page.getByTestId("sim-figures")).not.toContainText(/\d/);
+      await expect(page.getByTestId("sim-send")).toBeDisabled();
+      await expect(page.getByTestId("sim-send")).not.toContainText("100");
+    }
+    for (const typed of ["0,", "0,5"]) {
+      await amount.fill(typed);
+      await expect(page.getByTestId("bt-wrong")).toHaveCount(0);
+    }
+    await amount.fill("100");
+    expect(plain(await page.getByTestId("sim-figures").innerText())).toBe(counted);
+    await expect(page.getByTestId("sim-send")).toHaveText(label);
+    // Part of a share is another mistake, said by the field itself.
+    await page.locator(".sim-amount [data-value=shares]").click();
+    await amount.fill("5,5");
+    await expect(page.getByTestId("sim-why")).toHaveText(whole);
+    await expect(page.getByTestId("bt-wrong")).toHaveCount(1);
+  });
+}
+
 test("half is sold: the average stays, the result is fixed and the goal says the same", async ({ page }) => {
   await simulationApi(page, { days: { ...flatDays(20), 2: flat(120), 3: flat(120), 4: flat(130), 5: flat(130) } });
   await openSimulation(page, FREE);
@@ -924,9 +999,21 @@ test("less than one share costs is said with its cost; what cannot be typed is m
   await page.getByTestId("sim-amount").fill("abc");
   await expect(page.getByTestId("sim-amount")).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByTestId("sim-send")).toBeDisabled();
-  await expect(page.getByTestId("sim-why")).toHaveText("Исправьте выделенное поле");
+  await expect(page.getByTestId("sim-why")).toHaveText("Укажите количество больше нуля");
   await page.locator(".sim-amount [data-value=pct]").click();
   await expect(page.getByTestId("sim-send")).toBeEnabled();
+});
+
+test("«Случайная бумага» tells the server what was played before, after a reload too", async ({ page }) => {
+  const api = await simulationApi(page, { days: flatDays(20) });
+  await openSimulation(page, FREE);
+  await choose(page, lead(page));
+  await expect.poll(() => api.starts.length).toBe(2);
+  await page.reload();
+  await chart(page).waitFor();
+  await choose(page, lead(page));
+  await expect.poll(() => api.starts.length).toBe(3);
+  expect(api.starts.map(({ drawn }) => drawn)).toEqual([undefined, "memo-1", "memo-2"]);
 });
 
 test("a purchase of many days is one row of the history", async ({ page }) => {

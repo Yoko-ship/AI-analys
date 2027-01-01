@@ -1,13 +1,15 @@
 import React from "react";
-import { fieldProblem, numberText, parseNumber } from "./numberText.js";
+import { faultOf, fieldProblem, numberText, parseNumber } from "./numberText.js";
 
 /**
  * A number the reader types. What is typed is never rewritten («0,5» passes through «0,»);
  * the field takes its tidy form once left. Entered, it is selected whole, unless typing has begun. An empty `optional` field means «not used».
  * What cannot be used stays as typed, marked, with what can beside it, and the last good
  * number goes on counting. With `onWrong(wrong)` nothing goes on: the one who asks decides.
+ * `sayWrong(fault)` may put it in words of its own ("number", "low", "high", "whole"): they are given to
+ * `onWrong` in place of true, and the one who asks shows them.
  */
-export function NumberField({ value, onChange, onWrong = null, named = null, min, max, whole = false, optional = false, grouped = false, lang, placeholder, suffix, className = "", "aria-describedby": described, ...rest }) {
+export function NumberField({ value, onChange, onWrong = null, sayWrong = null, named = null, min, max, whole = false, optional = false, grouped = false, lang, placeholder, suffix, className = "", "aria-describedby": described, ...rest }) {
   const [text, setText] = React.useState(null), [left, setLeft] = React.useState(false);
   const note = `${React.useId()}-wrong`, rules = { min, max, whole, optional, value, lang, kept: !onWrong, name: named };
   const problem = text === null ? null : fieldProblem(text, rules, left);
@@ -26,13 +28,13 @@ export function NumberField({ value, onChange, onWrong = null, named = null, min
     known.current = value;
     if (document.activeElement !== input.current) setText(null);
   }, [value]);
-  const wrong = Boolean(problem), tell = React.useRef(onWrong);
+  const wrong = Boolean(problem), words = (wrong && sayWrong?.(faultOf(text, rules, left))) || null, tell = React.useRef(onWrong);
   tell.current = onWrong;
   React.useEffect(() => {
     if (!wrong) return undefined;
-    tell.current?.(true);
+    tell.current?.(words || true);
     return () => tell.current?.(false);
-  }, [wrong]);
+  }, [wrong, words]);
   return (
     <>
       <span className={`bt-number ${suffix ? "has-suffix" : ""} ${className}`}>
@@ -40,10 +42,10 @@ export function NumberField({ value, onChange, onWrong = null, named = null, min
           value={text ?? numberText(value, lang, { optional, grouped })} onChange={change}
           onFocus={(event) => { setLeft(false); setText(event.target.value); const field = event.currentTarget, was = field.value; requestAnimationFrame(() => { if (document.activeElement === field && field.value === was) field.select(); }); }}
           onBlur={() => { if (fieldProblem(text, rules, true)) setLeft(true); else setText(null); }}
-          aria-invalid={wrong || undefined} aria-describedby={[described, wrong && note].filter(Boolean).join(" ") || undefined} {...rest} />
+          aria-invalid={wrong || undefined} aria-describedby={[described, wrong && !words && note].filter(Boolean).join(" ") || undefined} {...rest} />
         {suffix && <span aria-hidden="true">{suffix}</span>}
       </span>
-      {wrong && <small className="bt-wrong" id={note} role="alert" data-testid="bt-wrong">{problem}</small>}
+      {wrong && !words && <small className="bt-wrong" id={note} role="alert" data-testid="bt-wrong">{problem}</small>}
     </>
   );
 }

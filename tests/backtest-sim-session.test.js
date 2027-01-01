@@ -12,12 +12,12 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 /** A server of `days`, a clock moved by hand, and a store in memory. */
 function table({ days = [day(1), day(2), day(3)], held = false, store = new Map() } = {}) {
   const asked = [], waiting = [], timers = new Map();
-  let at = 0, lastTimer = 0, refusal = null;
+  let at = 0, lastTimer = 0, refusal = null, drawn = Number(/memo-(\d)/.exec(store.get("uz_backtest_sim_prefs"))?.[1] || 0);
   const answer = (make) => (held ? new Promise((resolve, reject) => waiting.push(() => { try { resolve(make()); } catch (error) { reject(error); } })) : settle().then(make));
   const checked = (make) => () => { if (refusal) throw Object.assign(new Error("refused"), refusal); return make(); };
   const ask = {
     start: (request) => { asked.push(["start", request]); return answer(checked(() => ({ ok: true, token: "0", hidden: request.hidden, security: request.hidden ? null : { ticker: request.ticker, name: "Share" },
-      shown: 60, past: [day(-1), day(0)], days_left: days.length }))); },
+      shown: 60, past: [day(-1), day(0)], days_left: days.length, drawn: `memo-${drawn += 1}` }))); },
     next: (token) => { asked.push(["next", token]); return answer(checked(() => { const n = Number(token), over = n === days.length - 1;
       return { ok: true, token: over ? null : String(n + 1), day: days[n], days_left: days.length - 1 - n, over, ...(over ? { security: { ticker: "AAAA", name: "Revealed" }, start: "2025-01-02", end: "2025-01-07", dates: ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-06", "2025-01-07"] } : null) }; })); },
   };
@@ -329,4 +329,36 @@ test("a game begun hidden with a share the reader had chosen goes on hidden to i
   assert.equal(playedOf(later.get().game), null, "nothing on the page names it");
   await later.next();
   assert.equal(later.get().game.sim.day, 2);
+});
+
+/** What a start was asked with. */
+const starts = (asked) => asked.filter(([kind]) => kind === "start").map(([, request]) => request);
+
+test("what was played before goes with every start, and is kept for the next visit", async () => {
+  const store = new Map(), { session, asked } = table({ store });
+  for (const ticker of [null, "UZTL", null]) await named(session, ticker);
+  assert.deepEqual(starts(asked).map(({ drawn }) => drawn), [undefined, "memo-1", "memo-2"]);
+  const later = table({ store });
+  assert.equal(later.session.resume(), true);
+  for (let i = 0; i < 3; i += 1) await later.session.next();
+  assert.equal(later.session.get().phase, "over");
+  await named(later.session, null);
+  assert.deepEqual(starts(later.asked).map(({ drawn }) => drawn), ["memo-3"]);
+});
+
+test("a start that failed leaves what was played as it was, and so does the game brought back", async () => {
+  const { session, asked, refuse } = await begun();
+  session.place(BUY);
+  refuse({ status: 503 });
+  await named(session, null);
+  refuse(null);
+  await named(session, null);
+  session.back();
+  await named(session, null);
+  assert.deepEqual(starts(asked).map(({ drawn }) => drawn), [undefined, "memo-1", "memo-1", "memo-2"]);
+  assert.equal("drawn" in session.get().game.setup, false);
+});
+
+test("something else kept in its place is not sent", () => {
+  for (const drawn of [5, {}, "", "x".repeat(5000)]) assert.equal(table({ store: new Map([["uz_backtest_sim_prefs", JSON.stringify({ drawn })]]) }).session.get().prefs.drawn, null);
 });

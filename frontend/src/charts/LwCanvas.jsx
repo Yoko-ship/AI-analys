@@ -795,7 +795,8 @@ export default function LwCanvas({
     rebuildingRef.current = true;
     const th = readChartTheme();
 
-    const live = { series: new Map(), detach: [], titles: [] };
+    // `themed`: what is drawn in a colour of the theme is told of another one, without a rebuild.
+    const live = { series: new Map(), detach: [], titles: [], themed: [] };
     spec.series.forEach((item) => {
       if (!item.data?.length) return;
       const options = item.top ? { ...item.options, autoscaleInfoProvider: (own) => {
@@ -812,6 +813,7 @@ export default function LwCanvas({
         if (item.spreadLabels) {
           const p = new MarkerLabelsPrimitive(item.markers, item.data, item.spreadLabels === true ? {} : { surface: th.panel, ...item.spreadLabels });
           api.attachPrimitive(p);
+          if (item.spreadLabels !== true && !item.spreadLabels.surface) live.themed.push((now) => p.setSurface(now.panel));
           live.detach.push(() => api.detachPrimitive(p));
         }
       }
@@ -833,10 +835,12 @@ export default function LwCanvas({
       if (item.key === spec.main && reveal && LINES.has(item.kind) && item.data.at(-1).value != null) {
         const p = new LastPointPrimitive(item.data.at(-1), item.options?.lineColor || item.options?.color || th.accent);
         api.attachPrimitive(p);
+        if (!item.options?.lineColor && !item.options?.color) live.themed.push((now) => { p.color = now.accent; });
         live.detach.push(() => api.detachPrimitive(p));
       }
       (item.lines || []).forEach((line) => {
         const pl = api.createPriceLine({ lineWidth: 1, lineStyle: 2, axisLabelVisible: false, color: th.muted, ...line });
+        if (!line.color) live.themed.push((now) => pl.applyOptions({ color: now.muted }));
         live.detach.push(() => api.removePriceLine(pl));
       });
       if (item.key === spec.main && drawingRef.current) live.detach.push(drawingRef.current.attach(api, item.data.map((bar) => bar.time)));
@@ -849,7 +853,8 @@ export default function LwCanvas({
       const color = spec.panes[i - 1].color || th.muted;
       const wm = createTextWatermark(pane, { horzAlign: "left", vertAlign: "top",
         lines: [{ text: title, color, fontSize: AXIS_TEXT }] });
-      live.titles[i - 1] = { wm, text: title, color };
+      const entry = live.titles[i - 1] = { wm, text: title, color };
+      if (!spec.panes[i - 1].color) live.themed.push((now) => { entry.color = now.muted; wm.applyOptions({ lines: [{ text: entry.text, color: entry.color, fontSize: AXIS_TEXT }] }); });
       live.detach.push(() => wm.detach());
     });
     liveRef.current = live;
@@ -933,6 +938,13 @@ export default function LwCanvas({
       live.series.forEach((api) => chart.removeSeries(api));
     };
   }, [spec, viewKey, height, log, reveal?.key, preserveTimeOnPrepend, followNewBars, exploring, applyInitialView, reportRange, rangeNow]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The series stand as they are when the theme changes, and the view with them.
+  React.useEffect(() => {
+    if (!themeTick) return;
+    const th = readChartTheme();
+    liveRef.current.themed?.forEach((repaint) => repaint(th));
+  }, [themeTick]);
 
   // The other scale fades in, unless the chart is on its way somewhere already.
   const logRef = React.useRef(log);

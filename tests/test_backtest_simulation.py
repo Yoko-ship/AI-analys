@@ -309,3 +309,96 @@ def test_an_unexplained_jump_is_told_at_the_start(client):
 def test_a_hidden_start_tells_nothing_unusual(client):
     assert begin(client, ticker='GONE', hidden=True, start='1y')['about'] is None
     assert begin(client)['about'] is None
+
+
+# ---- the lot does not repeat itself, and has enough to choose from
+
+def ticker_of(begun):
+    return simulation._opened(begun['token'])['t']
+
+
+def more_shares(monkeypatch, *tickers):
+    """`tickers` trade as AAAA does."""
+    for number, ticker in enumerate(tickers):
+        monkeypatch.setitem(ISIN, ticker, f'UZ70000001{number:02}')
+        market_store.bulk_upsert_quote_history(rows(ticker, DAYS))
+    prepared.clear()
+
+
+def test_the_share_drawn_is_never_the_one_before(client, monkeypatch):
+    more_shares(monkeypatch, 'BBBB')
+    memo, last = None, None
+    for _ in range(30):
+        begun = begin(client, start='1y', **({'drawn': memo} if memo else {}))
+        assert ticker_of(begun) != last
+        memo, last = begun['drawn'], ticker_of(begun)
+
+
+def test_with_enough_shares_none_of_the_last_five_comes_again(client, monkeypatch):
+    more_shares(monkeypatch, *(f'BB{i:02}' for i in range(7)))
+    memo, played = None, []
+    for _ in range(40):
+        begun = begin(client, start='random', **({'drawn': memo} if memo else {}))
+        assert ticker_of(begun) not in played[-5:]
+        memo = begun['drawn']
+        played.append(ticker_of(begun))
+
+
+def test_a_share_named_by_the_reader_counts_as_played(client, monkeypatch):
+    more_shares(monkeypatch, 'BBBB')
+    for _ in range(10):
+        named = begin(client, ticker='BBBB', hidden=False, start='1y')
+        assert ticker_of(begin(client, start='1y', drawn=named['drawn'])) == 'AAAA'
+
+
+def test_the_only_share_there_is_comes_again(client):
+    first = begin(client)
+    assert ticker_of(begin(client, drawn=first['drawn'])) == ticker_of(first) == 'AAAA'
+
+
+def test_what_was_played_is_sealed_tells_nothing_and_is_no_token(client, monkeypatch):
+    more_shares(monkeypatch, 'BBBBBBP')
+    memo, lengths = None, set()
+    for _ in range(8):
+        begun = begin(client, hidden=True, **({'drawn': memo} if memo else {}))
+        memo = begun['drawn']
+        lengths.add(len(memo))
+        assert not re.search(rb'AAAA|BBBB', base64.urlsafe_b64decode(memo))
+        assert client.get(URL + '/next', params={'token': memo}).json()['detail'] == {'code': 'restart'}
+        # Nor is a token a memory of what was played: it is passed over.
+        assert simulation._played_before(begun['token']) == []
+    assert len(lengths) == 1
+
+
+@pytest.mark.parametrize('memo', ['', 'x', 'é', 'A' * 5000], ids=['empty', 'short', 'not ascii', 'long'])
+def test_a_memo_that_is_not_ours_is_passed_over(client, memo):
+    assert begin(client, drawn=memo)['drawn']
+
+
+def test_a_memo_ends_with_its_time(client, monkeypatch):
+    memo = begin(client)['drawn']
+    assert simulation._played_before(memo) == ['AAAA']
+    monkeypatch.setattr(simulation, '_now', lambda: simulation.time.time() + simulation.TOKEN_DAYS * 86400 + 1)
+    assert simulation._played_before(memo) == []
+
+
+@pytest.mark.parametrize('start, asked, within', [('1y', DAYS.index('2025-12-25'), 20), ('3y', 59, 60), ('2y', 59, 60)])
+def test_a_share_that_becomes_easy_to_sell_soon_after_the_day_asked_for_is_drawn(client, start, asked, within):
+    """Hard to sell until so many sessions after it: drawn on the first day it is not."""
+    def easy_from(day):
+        # The level of a day is made of the 60 sessions before it: more than half of them have to be lively.
+        market_store.bulk_upsert_quote_history(rows('AAAA', DAYS, 1e5) + rows('AAAA', DAYS, 2e8)[day - 31:])
+        prepared.clear()
+    levels = simulation.liquidity.level_at
+    easy_from(asked + within - 5)
+    begun = begin(client, start=start)
+    at = len(DAYS) - 1 - begun['days_left']
+    assert asked < at <= asked + within and begun['past'][-1]['level'] >= 2
+    candles = client.get('/api/backtest/history/AAAA').json()['candles']
+    assert all(levels(candles, DAYS, DAYS[day])['level'] < 2 for day in range(asked, at)), 'the first such day'
+    easy_from(asked + within + 15)
+    assert client.get(URL, params={'start': start}).json()['detail'] == {'code': 'nothing'}
+
+
+def test_a_share_drawn_openly_gives_no_wrong_reason_for_its_start(client):
+    assert begin(client, hidden=False, start='3y')['about']['start'] is None

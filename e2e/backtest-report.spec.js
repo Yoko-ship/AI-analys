@@ -3,6 +3,15 @@ import { readDownload } from "./helpers/download.js";
 import { backtestApi, openBacktest, openSettings, openStrategies, pickTemplate, plain } from "./helpers/backtest-api.js";
 
 const tab = (page, name) => page.getByRole("tab", { name });
+/** The retries' waits go by at once; each is waited for by the request it ends in. */
+const afterRetries = async (page, calls) => {
+  for (const ms of [500, 1500, 4000]) {
+    const before = calls.filter((call) => call.includes("/backtest/histories")).length;
+    await page.waitForTimeout(150);
+    await page.clock.fastForward(ms);
+    await expect.poll(() => calls.filter((call) => call.includes("/backtest/histories")).length).toBeGreaterThan(before);
+  }
+};
 const says = async (locator) => plain(await locator.innerText());
 
 test("the overview: a phrase, trust, six tiles, and every figure on a tab of its own beside buying and holding", async ({ page }) => {
@@ -154,16 +163,63 @@ test("comparison: strategies against buy and hold, securities, industries", asyn
 });
 
 test("what did not load for the comparison is said, with a way to ask again", async ({ page }) => {
-  const { fail } = await backtestApi(page);
+  await page.clock.install();
+  const { fail, calls } = await backtestApi(page);
   await openBacktest(page);
   fail.add("/api/backtest/histories");
   await tab(page, "Сравнение").click();
   await page.getByRole("button", { name: "Бумаги", exact: true }).click();
+  await afterRetries(page, calls);
   await expect(page.locator(".bt-report").getByRole("button", { name: "Повторить" })).toBeVisible();
   fail.clear();
   await page.locator(".bt-report").getByRole("button", { name: "Повторить" }).click();
   await expect(page.getByTestId("bt-compare-table").locator("tbody tr")).toHaveCount(7);
 });
+
+test("a batch that fails once is asked for again without a press", async ({ page }) => {
+  const { calls } = await backtestApi(page);
+  let refused = 0;
+  await page.route("**/api/backtest/histories?**", (route) => ((refused += 1) === 1 ? route.fulfill({ status: 503, json: { ok: false } }) : route.fallback()));
+  await openBacktest(page);
+  await tab(page, "Сравнение").click();
+  await page.getByRole("button", { name: "Отрасли" }).click();
+  await expect(page.getByTestId("bt-compare")).toHaveAttribute("data-mode", "sectors");
+  await expect(page.getByTestId("bt-compare")).toContainText("Лучший результат");
+  await expect(page.locator(".bt-report").getByRole("button", { name: "Повторить" })).toHaveCount(0);
+  expect(refused).toBeGreaterThan(1);
+  expect(calls.some((call) => call.includes("/histories"))).toBe(true);
+});
+
+for (const [language, path, said] of [["ru", "/backtest", /Загружено бумаг: 2 из 7.*когда загрузятся все/s], ["uz", "/uz/backtest", /7 tadan 2 tasi.*hammasi yuklangach/s], ["en", "/backtest", /2 of 7.*once all/s]]) {
+  test(`industries are not judged by a part of the shares; securities are listed without a best one (${language})`, async ({ page }) => {
+    await page.clock.install();
+    const { calls } = await backtestApi(page, { language });
+    let broken = true;
+    // The first five never come; the other two do once the batches are small enough.
+    await page.route("**/api/backtest/histories?**", (route) => {
+      const url = new URL(route.request().url());
+      if (!broken || !url.searchParams.get("tickers").split(",").includes("THIN")) return route.fallback();
+      calls.push(`GET ${url.pathname}`);
+      return route.fulfill({ status: 503, json: { ok: false } });
+    });
+    await openBacktest(page, "?t=HMKB&per=3y", path);
+    await page.locator("#bt-tab-compare").click();
+    await page.locator('.bt-report [data-value="sectors"]').click();
+    await afterRetries(page, calls);
+    const partly = page.getByTestId("bt-compare-partly");
+    await expect(partly).toContainText(said);
+    await expect(page.getByTestId("bt-compare-table")).toHaveCount(0);
+    await expect(page.getByTestId("bt-curves")).toHaveCount(0);
+    await page.locator('.bt-report [data-value="securities"]').click();
+    await expect(page.getByTestId("bt-compare-table").locator("tbody tr")).toHaveCount(2);
+    await expect(page.locator(".bt-compare-head")).not.toContainText(/Лучший|Eng yaxshi|Best/);
+    await page.locator('.bt-report [data-value="sectors"]').click();
+    broken = false;
+    await partly.getByRole("button").click();
+    await expect(page.getByTestId("bt-compare")).toHaveAttribute("data-mode", "sectors");
+    await expect(page.locator(".bt-compare-head")).toContainText(/Лучший|Eng yaxshi|Best/);
+  });
+}
 
 test("one row is current: a saved strategy with changed rules is not", async ({ page }) => {
   await backtestApi(page);

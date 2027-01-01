@@ -227,3 +227,11 @@ test("the questions, the refusals and the notes read as asked for", () => {
   assert.equal(notes.history("12.08.2026"), "История с 12.08.2026");
   assert.equal(notes.lastYears(1), "Торги прекращены, берём последний год торгов");
 });
+
+test("an order that takes longer than a day promises no filling the next day, in any language", () => {
+  const promise = { ru: /исполнится|по открытию/i, uz: /bajariladi|ochilishida/i, en: /\bfills\b|open\b/i };
+  for (const [lang, { sim: { ticket, sent } }] of Object.entries(SIM_COPY)) {
+    for (const said of [...Object.values(ticket.slow), sent.market("buy", "X", true), sent.met("X", true), sent.quick(50, true), sent.quick(100, true)]) assert.doesNotMatch(said, promise[lang], said);
+    for (const said of [sent.market("buy", "X", false), sent.met("X", false), sent.quick(50, false)]) assert.match(said, promise[lang], said);
+  }
+});

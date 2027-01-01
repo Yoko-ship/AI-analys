@@ -37,16 +37,21 @@ Money in сум, times ISO, prices restated onto today's share.
   adjustments:[], unverified_days:[date], rejected:int, halted:bool, last_trade,
   dividends:[{decision, record, record_estimated, pay, pay_estimated, amount, yield_pct}],
   reports:[{date, period, income, income_kind, net_income, income_yoy, net_income_yoy}]}`
-- `GET /api/backtest/histories?tickers=A,B` → `{ok, items:{A:<history>}}`, bounded, for «Сравнение».
+- `GET /api/backtest/histories?tickers=A,B` → `{ok, items:{A:<history>}}`, bounded, for «Сравнение». The page
+  (`data/loadAll.js`) asks again only for the batches that failed, in smaller ones, after 0.5, 1.5 and 4 s; a share
+  that is not in an answer is not asked for again. While some are still missing no industry has a result.
 - Within the day: the existing `GET /api/intraday/{ticker}?interval=`.
 - Every name comes in the language of `?lang=ru|uz|en` (Russian without it). A history also has
   `sector_label`, and a dividend `decision_estimated`.
-- `GET /api/backtest/simulation?ticker=&hidden=true&start=3y|2y|1y|random` → `{ok, token, hidden,
+- `GET /api/backtest/simulation?ticker=&hidden=true&start=3y|2y|1y|random&drawn=` → `{ok, token, drawn, hidden,
   security:{ticker, name, sector, sector_label, type}|null, shown:60, past:[<day>], days_left,
   about:{halted, unverified, start:null|{why:"history", from}|{why:"halted"}}|null}`: the last of
   `past` is day 0, those before the last 60 are for the indicators. Without a ticker the share is drawn
-  by lot among those of medium or high liquidity on the day the game starts; the days are prepared in the
-  background (`server/backtest/playing.py`). `about` says what is unusual about an open share and why the start
+  by lot among those of medium or high liquidity on the day the game starts: the day asked for, or the first such
+  one within 60 sessions after it (20 for `1y`). The days are prepared in the
+  background (`server/backtest/playing.py`). `drawn` is a sealed memo of the last five shares played, named ones
+  too, always of one length; sent back with the next start it keeps them out of the lot, the oldest first let in again when
+  no other is left. One that cannot be read is ignored. It does not open as a token, nor a token as it. `about` says what is unusual about an open share and why the start
   is not where it was asked for; it is null when hidden. 404; 422 `{detail:{code:"short"|"thin"}}`; 503
   `{detail:{code:"nothing"}}` when no share suits.
 - `GET /api/backtest/simulation/next?token=` → `{ok, token, day:<day>, days_left, over}`; with the last
@@ -100,7 +105,7 @@ Pure ES modules, no DOM, no React, tested with `node --test`.
   trades (`ui/Tabs.jsx`). The divider's height is kept in `localStorage["uz_backtest_report_height"]` and `uz_backtest_sim_height`.
 - The simulation's conditions take effect by their button: at once before the first order, with a new game after it.
   Another share in the middle of a game is asked about over the chart; the game put away can be brought back for 7 s.
-- The simulation keeps its game in `localStorage["uz_backtest_sim"]` and its choices in `uz_backtest_sim_prefs`;
+- The simulation keeps its game in `localStorage["uz_backtest_sim"]` and its choices, with `drawn`, in `uz_backtest_sim_prefs`;
   a share the reader picked is never hidden, only a random one is, so there is no such choice to keep;
   its drawings are its own and go with a new game.
 - Leaving the chart: `/backtest?t=UZTL&iv=D&per=1y&from=chart`. «← График» returns to the address

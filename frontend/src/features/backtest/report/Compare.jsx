@@ -78,7 +78,9 @@ export function Compare() {
     : row.id === currentRow), [mode, state.ticker, currentRow]);
   const rows = React.useMemo(() => (result?.rows || []).map((row, i) => tableRow(row, i, nameOf)), [result, nameOf]);
   const sorted = React.useMemo(() => ordered(rows, sort.key, sort.direction), [rows, sort]);
-  const best = React.useMemo(() => bestOf(rows), [rows]);
+  // With a part of the shares not there, nobody knows which is best, and an industry's result would be another's.
+  const partly = mode !== "strategies" && histories.failed > 0;
+  const best = React.useMemo(() => (partly ? null : bestOf(rows)), [rows, partly]);
 
   const open = (ticker) => { openSecurity(ticker); toast(copy.compare.opened(ticker)); };
   const press = (row) => {
@@ -97,6 +99,7 @@ export function Compare() {
       <p className="bt-hint">{mode === "strategies" ? copy.compare.leads.strategies(state.ticker, time) : copy.compare.leads[mode](time)}</p>
       {nothing ? (mode === "strategies" ? <Obstacle obstacle={obstacle} /> : <Obstacle obstacle={{ code: "failed", title: copy.compare.failed, action: { label: copy.retry, run: securities.failed ? securities.retry : histories.retry } }} />)
         : waiting ? <Busy>{copy.compare.loading(histories.done, tickers.length)}</Busy>
+          : partly && mode === "sectors" ? <div className="bt-obstacle" role="alert" data-testid="bt-compare-partly"><b>{copy.compare.loaded(tickers.length - histories.failed, tickers.length)}</b><p>{copy.compare.whenAll}</p><button type="button" className="bt-button" onClick={histories.retry}>{copy.retry}</button></div>
           : failed ? <p className="bt-empty" role="alert">{copy.note.failedCalc}</p>
             : !rows.length ? <Busy /> : (
               <div aria-busy={busy} data-testid="bt-compare" data-mode={mode} className={busy ? "is-busy" : ""}>
@@ -104,7 +107,7 @@ export function Compare() {
                   {mode === "strategies" && result.measures && <Measures measures={result.measures} />}
                   {best && <span>{copy.compare.best} <b>{best.title}</b> <b className={tone(best.net)}>{percent(best.net, lang)}</b></span>}
                   <span>{copy.compare.press[mode]}</span></p>
-                {histories.missing > 0 && mode !== "strategies" && <div className="bt-inline-note">{copy.compare.partly(histories.missing)} <button type="button" className="bt-link is-accent" onClick={histories.retry}>{copy.retry}</button></div>}
+                {(partly || (histories.missing > 0 && mode !== "strategies")) && <div className="bt-inline-note">{copy.compare.partly(Math.max(histories.failed, histories.missing))} <button type="button" className="bt-link is-accent" onClick={histories.retry}>{copy.retry}</button></div>}
                 <Curves rows={rows} best={best} isCurrent={isCurrent} viewKey={`${mode}|${state.interval}|${state.period}|${JSON.stringify(state.range)}|${mode === "strategies" ? state.ticker : ""}`} />
                 <CompareTable mode={mode} rows={sorted} best={best} isCurrent={isCurrent} sort={sort} onSort={setSort} onPress={press} opened={opened} onOpen={open} labels={labels} />
               </div>

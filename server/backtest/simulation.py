@@ -30,6 +30,8 @@ KEY_PATH = Path(APP_DATA_DIR) / 'backtest_simulation.key'
 TOKEN_DAYS = 30
 WARM_UP = 250       # days before those shown, for the averages and RSI
 SEALED = 192
+REMEMBERED = 5      # how many shares played before are not drawn again
+DRAWN = b'drawn'    # seals what was played before apart from the tokens: neither opens as the other
 
 
 class Refused(Exception):
@@ -50,21 +52,36 @@ def _cipher() -> AESGCM:
     return AESGCM(hashlib.sha256(_load_key(KEY_PATH)).digest())
 
 
-def seal(state: dict[str, Any]) -> str:
+def seal(state: dict[str, Any], kind: bytes | None = None) -> str:
     nonce = secrets.token_bytes(12)
     text = json.dumps(state, separators=(',', ':')).encode().ljust(SEALED)
-    return base64.urlsafe_b64encode(nonce + _cipher().encrypt(nonce, text, None)).decode()
+    return base64.urlsafe_b64encode(nonce + _cipher().encrypt(nonce, text, kind)).decode()
 
 
-def _opened(token: str) -> dict[str, Any]:
+def _opened(token: str, kind: bytes | None = None) -> dict[str, Any]:
     try:
         sealed = base64.urlsafe_b64decode(token.encode('ascii'))
-        state = json.loads(_cipher().decrypt(sealed[:12], sealed[12:], None))
+        state = json.loads(_cipher().decrypt(sealed[:12], sealed[12:], kind))
     except (ValueError, InvalidTag):
         raise Refused('restart', 400) from None
     if state['x'] < _now():
         raise Refused('restart', 400)
     return state
+
+
+# ---- what was played before
+
+def _played_before(memo: str | None) -> list[str]:
+    """The shares of the reader's last games, the latest last. The browser keeps them sealed, for
+    one of them may still be a secret; a memo that cannot be read is no reason to refuse a game."""
+    try:
+        return _opened(memo, DRAWN)['d'] if memo else []
+    except Refused:
+        return []
+
+
+def _remembered(before: list[str], ticker: str) -> str:
+    return seal({'d': [*(t for t in before if t != ticker), ticker][-REMEMBERED:], 'x': int(_now()) + TOKEN_DAYS * 86400}, DRAWN)
 
 
 # ---- a share's days
@@ -123,12 +140,16 @@ def _day(days: Days, at: int, start: int, hidden: bool, measured: bool = True) -
 
 # ---- starting
 
-def _drawn(market: prepared.Market, start: Start) -> tuple[prepared.Share, int]:
-    """A share by lot and the day it begins on, among those prepared for it."""
+def _drawn(market: prepared.Market, start: Start, before: list[str]) -> tuple[prepared.Share, int]:
+    """A share by lot and the day it begins on, among those prepared for it. Not one of those played
+    `before`; when there is no other, the one played longest ago may come again."""
     fit = [s for s in market.shares.values() if s.starts.get(start) and not playing.refusal(s.sessions, s.traded_lately)]
     if not fit:
         raise Refused('nothing', 503)
-    share = secrets.choice(fit)
+    for forgotten in range(len(before) + 1):
+        if left := [s for s in fit if s.ticker not in before[forgotten:]]:
+            break
+    share = secrets.choice(left)
     return share, secrets.choice(share.starts[start])
 
 
@@ -152,8 +173,10 @@ def _about(share: prepared.Share, dates: list[str], at: int, start: Start) -> di
     return {'halted': share.halted, 'unverified': share.verified < share.sessions, 'start': why}
 
 
-async def begin(market: prepared.Market, *, ticker: str | None, hidden: bool, start: Start, lang: str) -> dict[str, Any]:
-    share, drawn = (market.shares.get(ticker), None) if ticker else _drawn(market, start)
+async def begin(market: prepared.Market, *, ticker: str | None, hidden: bool, start: Start, lang: str, memo: str | None = None) -> dict[str, Any]:
+    """`memo`: what the last start gave as `drawn`, the shares played before."""
+    before = _played_before(memo)
+    share, drawn = (market.shares.get(ticker), None) if ticker else _drawn(market, start, before)
     if share is None:
         raise Refused('unknown', 404)
     if why := playing.refusal(share.sessions, share.traded_lately):
@@ -163,8 +186,8 @@ async def begin(market: prepared.Market, *, ticker: str | None, hidden: bool, st
     first = max(0, at - SHOWN - WARM_UP + 1)
     token = seal({'t': share.ticker, 'h': int(hidden), 's': days.dates[at], 'c': days.dates[at], 'e': days.dates[-1],
                   'b': share.basis[:8], 'x': int(_now()) + TOKEN_DAYS * 86400})
-    return {'ok': True, 'token': token, 'hidden': hidden, 'security': None if hidden else prepared.named(share, lang), 'shown': SHOWN,
-            'about': None if hidden else _about(share, days.dates, at, start),
+    return {'ok': True, 'token': token, 'drawn': _remembered(before, share.ticker), 'hidden': hidden, 'security': None if hidden else prepared.named(share, lang), 'shown': SHOWN,
+            'about': None if hidden else _about(share, days.dates, at, start if drawn is None else 'random'),
             'past': [_day(days, i, at, hidden, measured=i == at) for i in range(first, at + 1)], 'days_left': len(days.dates) - 1 - at}
 
 
