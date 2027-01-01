@@ -1,5 +1,6 @@
 import React from "react";
 import { CHART_INTERVALS } from "../../../lib/chartIntervals.js";
+import { SharePopover } from "../../../shared/SharePopover.jsx";
 import { useBacktest } from "../Context.jsx";
 import { sharedAddress } from "../data/address.js";
 import { percent, result } from "../model/format.js";
@@ -24,12 +25,11 @@ function Intervals() {
   );
 }
 
+/** The site's own share menu; a link that could not be copied is shown in it, to copy by hand. */
 function Share() {
-  const { copy, toast } = useBacktest();
-  const share = async () => {
-    try { await navigator.clipboard.writeText(sharedAddress(window.location.href)); toast(copy.share.copied); } catch { toast(copy.share.failed); }
-  };
-  return <button type="button" className="bt-tool is-iconic" aria-label={copy.share.aria} title={copy.share.aria} data-testid="bt-share" onClick={share}><Icon name="link" size={17} /><span>{copy.share.open}</span></button>;
+  const { state, title, copy, lang } = useBacktest();
+  const text = state.ticker ? copy.shareText(state.ticker, title) : copy.title;
+  return <SharePopover className="bt-tool is-iconic" labelClassName="bt-tool-label" testId="bt-share" lang={lang} title={`${text} | UZStock`} text={text} getUrl={() => sharedAddress(window.location.href)} />;
 }
 
 /** «+18,2% против −1,8%, если просто держать». */

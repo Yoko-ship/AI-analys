@@ -8,12 +8,12 @@ import './sharePopover.css';
  * when the menu opens, so the link is the view as it stands at that moment.
  * `portalContainer` keeps the menu inside a fullscreen element.
  */
-export function SharePopover({getUrl, title, text, lang, className, labelClassName, portalContainer}) {
+export function SharePopover({getUrl, title, text, lang, className, labelClassName, portalContainer, testId}) {
   const [url, setUrl] = useState(null);
   const label = lang === 'ru' ? 'Поделиться' : lang === 'uz' ? 'Ulashish' : 'Share';
   return <Popover.Root open={url !== null} onOpenChange={open => setUrl(open ? getUrl() : null)}>
     <Popover.Trigger asChild>
-      <button type="button" className={className} aria-label={label} title={label}>
+      <button type="button" className={className} aria-label={label} title={label} data-testid={testId}>
         <ShareIcon />{labelClassName && <span className={labelClassName}>{label}</span>}
       </button>
     </Popover.Trigger>

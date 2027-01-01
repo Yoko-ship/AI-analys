@@ -88,7 +88,7 @@ export const en = {
     vol: "Volume", rsi: "RSI", macd: "MACD", stoch: "Stochastic", bb: "Bollinger", sma200: "SMA 200", reports: "Reports", dividends: "Dividends",
   },
   draw: { open: "Draw", aria: "Draw on the chart" },
-  share: { open: "Share", aria: "Copy a link to the result", copied: "Link copied. It opens this very backtest.", failed: "Copy the address from the browser: it holds all the settings." },
+  shareText: (ticker, name) => `Backtest ${ticker}: ${name}`,
   bar: { open: "O", high: "H", low: "L", close: "C", volume: "Volume", noTrades: "no trades" },
   marker: { stop: "Stop", take: "Take" },
   chart: { label: (ticker) => `${ticker} price chart with the strategy’s trades`, events: "Reports, dividends and splits on the chart" },

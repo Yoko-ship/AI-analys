@@ -791,6 +791,47 @@ for (const width of [1280, 390]) test(`zoom reveals small-tile changes from the 
   expect(errors).toEqual([]);
 });
 
+// The card hangs on its tile, so panning the map used to slide it under a still
+// pointer, where it took the wheel from the map.
+for (const opened of ['is open', 'is about to open']) test(`panning sideways while a preview ${opened} leaves the wheel to the map`, async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 900});
+  const errors = await openMap(page, 'stock', '/heatmap', false, {id: 1, is_admin: true}, smallTileSnapshot);
+  const zoom = page.getByRole('group', {name: 'Масштаб карты', exact: true});
+  const viewport = page.locator('.heatmap-viewport'), card = page.locator('.heatmap-preview');
+  for (let i = 0; i < 3; i++) await zoom.getByRole('button', {name: 'Увеличить карту'}).click();
+  await expect(zoom.getByRole('status')).toHaveText('800%');
+  await viewport.scrollIntoViewIfNeeded();
+  await page.mouse.move(2, 2);   // the scroll may have put the map under the pointer
+  await expect(card).toHaveCount(0);
+  const box = await viewport.boundingBox();
+  const point = {x: box.x + box.width / 3, y: box.y + box.height / 2};
+  if (opened === 'is about to open') {
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000);
+  }
+  await page.mouse.move(point.x, point.y);
+  if (opened === 'is open') await expect(card).toBeVisible();
+  const left = await viewport.evaluate(el => el.scrollLeft);
+  await page.mouse.wheel(80, 0);
+  await expect.poll(() => viewport.evaluate(el => el.scrollLeft)).toBe(left + 80);
+  if (opened === 'is about to open') {
+    await expect(card).toHaveCount(0);
+    await page.clock.runFor(400);
+    await expect(card).toBeVisible();
+  } else {
+    // Late news or a resize makes an open card take its place again.
+    await page.evaluate(() => new Promise(resolve => {
+      dispatchEvent(new Event('resize'));
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    }));
+  }
+  const onMap = () => page.evaluate(({x, y}) => Boolean(document.elementFromPoint(x, y)?.closest('.heatmap-viewport')), point);
+  await expect.poll(onMap).toBe(true);
+  await page.mouse.wheel(0, 2400);
+  await expect(zoom.getByRole('status')).toHaveText('100%');
+  expect(errors).toEqual([]);
+});
+
 test.describe('mobile heatmap gestures', () => {
   test.use({hasTouch: true, isMobile: true, viewport: {width: 390, height: 844}});
 

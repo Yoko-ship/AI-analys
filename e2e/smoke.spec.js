@@ -1874,6 +1874,15 @@ memberTest("a column header explains its own term without sorting the board", as
   await marker.click();
   await expect(page.locator(".market-sort-chain")).toHaveCount(0);
 
+  // Pinned, it can be copied, also where the browser refuses the clipboard.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("no")) } });
+    document.execCommand = () => { window.copiedTerm = document.activeElement.value; return true; };
+  });
+  await tip.getByRole("button", { name: "Копировать" }).click();
+  await expect(tip.getByRole("button", { name: "Скопировано" })).toBeVisible();
+  expect(await page.evaluate(() => window.copiedTerm)).toContain("не количество бумаг");
+
   // Clicking the header proper still sorts, so the marker stole nothing.
   await volTh.click();
   await expect(page.locator(".market-sort-chain-chip")).toHaveCount(1);

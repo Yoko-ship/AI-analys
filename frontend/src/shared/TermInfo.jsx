@@ -1,4 +1,5 @@
 import { termFor } from "../lib/glossary.js";
+import { copyText } from "./copyText.js";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { zoomedViewport } from "./viewport.jsx";
 import { createPortal } from "react-dom";
@@ -82,38 +83,10 @@ function TermPopup({ anchorRef, id, entry, pinned, lang, close }) {
   const stop = (e) => { e.stopPropagation(); };
   // What a reader pastes into a chat is the term AND its definition — a bare
   // definition arrives without saying what it defines.
-  const copyText = `${entry.term} — ${entry.def}`;
-  // The selection + execCommand path every browser still honours, for when the
-  // async clipboard is missing, denied, or simply never answers.
-  const legacyCopy = () => {
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = copyText;
-      ta.setAttribute("readonly", "");
-      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
-      document.body.appendChild(ta);
-      ta.select();
-      const done = document.execCommand("copy");
-      ta.remove();
-      return done;
-    } catch (_) { return false; }
-  };
   const copy = async (e) => {
     e.stopPropagation();
     e.preventDefault();
-    // navigator.clipboard is the right API and is tried first — but its promise
-    // is NOT guaranteed to settle: where the permission is withheld or the
-    // window is not the focused one it can hang, and an awaited hang leaves the
-    // button saying nothing at all. So it races a short deadline, and anything
-    // other than a resolve falls through to the legacy path. The click's user
-    // activation outlives the race, so the fallback is still allowed to run.
-    const viaApi = navigator.clipboard && navigator.clipboard.writeText
-      ? await Promise.race([
-          navigator.clipboard.writeText(copyText).then(() => true, () => false),
-          new Promise((resolve) => { setTimeout(() => resolve(null), 400); }),
-        ])
-      : false;
-    setCopied(viaApi === true ? true : legacyCopy());
+    setCopied(await copyText(`${entry.term} — ${entry.def}`, popRef.current));
   };
   const tt = (ru, uz, en) => (lang === "en" ? en : lang === "uz" ? uz : ru);
   if (!pos) return null;

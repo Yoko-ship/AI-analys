@@ -35,6 +35,9 @@ export function useHeatmapHover() {
     if (!hover) return undefined;
     const onScroll = event => {
       if (panel.current?.contains(event.target)) return;
+      // Panned with its tile, the card would slide under the still pointer and
+      // take the wheel from the map.
+      if (hover.byPointer && event.target !== document && event.target.contains(hover.element)) { close(); return; }
       const box = hover.element.getBoundingClientRect();
       if (box.bottom <= 0 || box.top >= window.innerHeight || box.right <= 0 || box.left >= window.innerWidth) close();
     };
@@ -47,13 +50,20 @@ export function useHeatmapHover() {
     const element = event.currentTarget;
     // A pointer anchor keeps the card close even on a very large tile. Keyboard
     // users anchor to the tile itself. Radix handles flipping and screen edges.
-    const box = element.getBoundingClientRect();
-    const offset = { x: event.clientX - box.left, y: event.clientY - box.top };
-    const anchor = immediate ? element : { getBoundingClientRect: () => {
-      const current = element.getBoundingClientRect();
-      return new DOMRect(current.left + offset.x, current.top + offset.y, 1, 1);
-    } };
-    const open = () => { trigger.current = element; setHover({ ticker: row.ticker, element, anchor }); };
+    const { clientX, clientY } = event;
+    const pointerAnchor = () => {
+      // Measured as the card opens: the map may have been panned since the pointer came.
+      const box = element.getBoundingClientRect();
+      const offset = { x: clientX - box.left, y: clientY - box.top };
+      return { getBoundingClientRect: () => {
+        const current = element.getBoundingClientRect();
+        return new DOMRect(current.left + offset.x, current.top + offset.y, 1, 1);
+      } };
+    };
+    const open = () => {
+      trigger.current = element;
+      setHover({ ticker: row.ticker, element, anchor: immediate ? element : pointerAnchor(), byPointer: !immediate });
+    };
     if (immediate) open();
     else timer.current = setTimeout(open, 160);
   };

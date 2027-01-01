@@ -87,7 +87,7 @@ export const uz = {
     vol: "Hajm", rsi: "RSI", macd: "MACD", stoch: "Stoxastik", bb: "Bollinjer", sma200: "SMA 200", reports: "Hisobotlar", dividends: "Dividendlar",
   },
   draw: { open: "Chizish", aria: "Grafikda chizish" },
-  share: { open: "Ulashish", aria: "Natijaga havolani nusxalash", copied: "Havola nusxalandi. U aynan shu bektestni ochadi.", failed: "Brauzer satridagi manzilni nusxalang — unda barcha sozlamalar bor." },
+  shareText: (ticker, name) => `Bektest ${ticker}: ${name}`,
   bar: { open: "O", high: "Maks", low: "Min", close: "Yop", volume: "Hajm", noTrades: "bitim bo‘lmagan" },
   marker: { stop: "Stop", take: "Teyk" },
   chart: { label: (ticker) => `Strategiya bitimlari bilan ${ticker} narxi grafigi`, events: "Grafikdagi hisobotlar, dividendlar va splitlar" },

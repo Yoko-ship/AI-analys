@@ -115,6 +115,29 @@ test.describe("on a phone", () => {
     }
   });
 
+  for (const width of [320, 390]) {
+    test(`${width}px: «Поделиться» opens a menu that fits the screen, with the link by hand if it is not copied`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 780 });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+        document.execCommand = () => false;
+      });
+      await backtestApi(page);
+      await openBacktest(page, "?t=HMKB&s=trsi&per=3y");
+      const button = page.getByTestId("bt-share");
+      expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(43.5);
+      await button.tap();
+      const menu = page.getByRole("dialog", { name: "Поделиться", exact: true });
+      const fits = () => menu.evaluate((node) => { const box = node.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && node.scrollWidth <= node.clientWidth; });
+      await expect(menu.getByRole("link", { name: "Telegram" })).toBeInViewport();
+      await expect.poll(fits).toBe(true);
+      await menu.getByRole("button", { name: "Копировать ссылку" }).tap();
+      await expect(menu.getByRole("textbox", { name: "Ссылка" })).toBeInViewport();
+      await expect.poll(fits).toBe(true);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+  }
+
   test("a finger moves the page over the chart up and down", async ({ page }) => {
     await backtestApi(page);
     await openBacktest(page);

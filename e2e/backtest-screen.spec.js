@@ -229,14 +229,74 @@ test("«Весь тест» works only once the scale is changed", async ({ page
   await expect(page.locator(".bt-chart-card #tv-attr-logo")).toBeVisible();
 });
 
-test("sharing copies the address", async ({ page, context }) => {
+const shareMenu = (page) => page.getByRole("dialog", { name: "Поделиться", exact: true });
+
+test("sharing opens a menu with the address, to copy or to send", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await backtestApi(page);
   await openBacktest(page, "?t=HMKB&s=rsi&from=chart");
-  await page.getByTestId("bt-share").click();
-  await expect(page.getByTestId("bt-toast")).toContainText("Ссылка скопирована");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url().replace("&from=chart", ""));
+  const button = page.getByTestId("bt-share"), menu = shareMenu(page);
+  await button.click();
+  await expect(menu).toBeVisible();
+  const address = page.url().replace("&from=chart", "");
+  const telegram = new URL(await menu.getByRole("link", { name: "Telegram" }).getAttribute("href"));
+  expect(telegram.searchParams.get("url")).toBe(address);
+  expect(telegram.searchParams.get("text")).toContain("HMKB");
+  await menu.getByRole("button", { name: "Копировать ссылку" }).click();
+  await expect(menu.getByRole("button", { name: "Ссылка скопирована" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
 });
+
+// Browsers inside other apps: the clipboard may never answer, refuse or not be there at all.
+for (const clipboard of ["hangs", "refuses", "is missing"]) {
+  for (const fallback of [true, false]) {
+    test(`sharing when the clipboard ${clipboard} and the old way ${fallback ? "works" : "fails"} says what came of it`, async ({ page }) => {
+      await page.addInitScript(([how, works]) => {
+        const writeText = how === "hangs" ? () => new Promise(() => {}) : () => Promise.reject(new DOMException("no", "NotAllowedError"));
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: how === "is missing" ? undefined : { writeText } });
+        document.execCommand = () => { window.selectedToCopy = document.activeElement.value; return works; };
+      }, [clipboard, fallback]);
+      await backtestApi(page);
+      await openBacktest(page, "?t=HMKB&s=rsi");
+      await page.getByTestId("bt-share").click();
+      const menu = shareMenu(page);
+      await menu.getByRole("button", { name: "Копировать ссылку" }).click();
+      if (fallback) {
+        await expect(menu.getByRole("button", { name: "Ссылка скопирована" })).toBeVisible();
+        await expect(menu.getByRole("textbox")).toHaveCount(0);
+      } else {
+        await expect(menu.getByRole("status")).toContainText("Не удалось скопировать");
+        const field = menu.getByRole("textbox", { name: "Ссылка" });
+        await expect(field).toHaveValue(page.url());
+        await expect(field).toHaveAttribute("readonly", "");
+        await expect(field).toBeFocused();
+        expect(await field.evaluate((node) => node.value.slice(node.selectionStart, node.selectionEnd))).toBe(page.url());
+      }
+      expect(await page.evaluate(() => window.selectedToCopy)).toBe(page.url());
+      await expect(page.locator("body > textarea, .share-panel textarea")).toHaveCount(0);
+    });
+  }
+}
+
+for (const [language, title, copy, failed] of [["uz", "Ulashish", "Havolani nusxalash", "Nusxalab bo‘lmadi"], ["en", "Share", "Copy link", "Could not copy"]]) {
+  test(`sharing speaks the reader's language: ${language}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      document.execCommand = () => false;
+    });
+    await backtestApi(page, { language, theme: "dark" });
+    await page.goto(`${language === "uz" ? "/uz" : ""}/backtest?t=HMKB&s=rsi`);   // English has no address of its own
+    await expect(page.getByTestId("bt-share")).toHaveText(title);
+    await page.getByTestId("bt-share").click();
+    const menu = page.getByRole("dialog", { name: title, exact: true });
+    await menu.getByRole("button", { name: copy }).click();
+    await expect(menu.getByRole("status")).toContainText(failed);
+    await expect(menu).not.toContainText(/[А-Яа-яЁё]/);
+  });
+}
 
 test("«График» goes back to where the chart was", async ({ page }) => {
   await backtestApi(page);
