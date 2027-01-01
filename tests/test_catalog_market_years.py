@@ -157,12 +157,60 @@ def test_a_type_of_company_gets_its_own_rows_alone():
     assert not {'ps', 'eve'} & {*row['v'], *row['say'], *row['marks']} and {'pe', 'pb', 'eps'} <= set(row['v'])
 
 
+def grouped(closes, only=(2022, 2023, 2024), decided=(), **mine):
+    """AAAA beside three enterprises of today, its past years at their own prices."""
+    from tests.test_catalog_coefficients import ENTERPRISE, struck
+    names, cos = ['2022', '2023', '2024', '2025'], {}
+    for ticker in ('AAAA', 'BBBB', 'CCCC', 'DDDD'):
+        cos[ticker], _ = struck('industry', {line: dict.fromkeys(names, v) for line, v in ENTERPRISE.items()}, names, ticker=ticker)
+    priced = {k: v for y, p in closes.items() for k, v in close(p, f'{y}-12-20', year=y).items()}
+    row = lambda pe, dy, **more: {'issuer_shares': 1000.0, 'issuer_par': 100_000.0, 'pe': pe, 'pb': 1.0, 'dy': dy, 'ps': 1.0, 'market_cap': 1_200_000.0, **more}
+    market = {'AAAA': {**row(15.0, 4.0, market_years=years(priced, decided, only=only)), **mine}, 'BBBB': row(5.0, 1.0), 'CCCC': row(18.0, 2.0), 'DDDD': row(25.0, 9.0)}
+    return cmp.compare_view(cos['AAAA'], 'x', cos, dict.fromkeys(cos, 'x'), market)
+
+
+def points_of(view, sel=5):
+    pool = view['sel'][sel]['pools']['all']
+    assert {x['k'] for x in (*pool['good'], *pool['bad'])} == {p['k'] for p in pool['quad']}
+    return {p['k']: p for p in pool['quad']}
+
+
+@pytest.mark.parametrize('closes, place', [({}, None), ({2024: 1200.0}, None), ({2023: 1200.0, 2024: 600.0}, 50.0), ({2022: 1800.0, 2023: 1200.0, 2024: 600.0}, 200 / 3)])
+def test_today_s_valuation_is_set_against_the_company_s_own_past_years_from_two_of_them(closes, place):
+    """P/E of 20 and 10, then of 30 as well, beside today's 15: cheaper than the dear years, dearer than the cheap one."""
+    got = points_of(grouped(closes)).get('pe')
+    assert (got and got['self']) == (place and pytest.approx(place))
+    if got:
+        assert got['peer'] == pytest.approx(200 / 3) and got['lv'] == 15.0 and got['today'] is True
+
+
+def test_a_yield_above_its_usual_is_the_better_one():
+    decided = [paid(f'{y}-06-20', 12.0) for y in (2022, 2023, 2024)]
+    view = grouped({2022: 1200.0, 2023: 1200.0, 2024: 200.0}, decided=decided)  # 1 %, 1 % and 6 %, today 4 %
+    assert points_of(view)['dy']['self'] == pytest.approx(200 / 3) and points_of(view)['dy']['peer'] == pytest.approx(200 / 3)
+    word = {x['k']: x['word'] for x in view['sel'][5]['pools']['all']['good']}
+    assert word['dy'] == 'better' and word['pe'] == 'cheaper'
+
+
+def test_today_s_valuation_has_no_point_without_a_market_or_under_a_mark_and_the_same_one_beside_an_earlier_year():
+    closes = {2022: 1800.0, 2023: 1200.0, 2024: 600.0}
+    view = grouped(closes)
+    assert points_of(view, 4)['pe'] == points_of(view)['pe'], 'it is of today whatever year is chosen'
+    assert 'pe' not in points_of(grouped(closes, pe=None)) and 'pe' not in points_of(grouped(closes, issuer_par=150_000.0))
+
+
 def test_no_past_price_moves_today_s_figures_medians_or_places():
+    def drop(view):
+        """All but the company's own history: its colours, and the points that are set against it."""
+        pools = lambda e: {name: {k: v for k, v in pool.items() if k not in ('quad', 'good', 'bad')} for name, pool in e['pools'].items()}
+        return json.dumps({**view, 'coef': {k: v for k, v in view['coef'].items() if k != 'priced'}, 'sel': {s: {**{k: v for k, v in e.items() if k != 'self'}, 'pools': pools(e)} for s, e in view['sel'].items()}}, default=str)
     plain, _ = view({})
     got, co = view(years(close(1200.0, '2024-12-27')))
-    drop = lambda x: json.dumps({**x, 'coef': {k: v for k, v in x['coef'].items() if k != 'priced'}, 'sel': {s: {k: v for k, v in e.items() if k != 'self'} for s, e in x['sel'].items()}}, default=str)
     assert drop(plain) == drop(got)
     assert co.grid['keys'].index('2025') not in got['coef']['priced'], 'the latest column holds today\'s figure'
+    plain, got = grouped({}, only=()), grouped({2022: 1800.0, 2023: 1200.0, 2024: 600.0})
+    assert drop(plain) == drop(got) and set(points_of(got)) - set(points_of(plain)) == {'pe', 'pb', 'ps', 'eve'}
+    assert all(points_of(got)[k] == p for k, p in points_of(plain).items()), 'the other points stand where they did'
 
 
 def test_the_history_is_coloured_by_what_is_usual_for_the_company():

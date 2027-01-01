@@ -8,7 +8,7 @@ import { t, tn } from './i18n.js';
 import { cellPeriod, cellYear, columnHead, growthSpan, inYear, isFallback, isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';
 import { nameWidth, placeNames } from './quadLabels.js';
 import { peerSheet } from './sheets.js';
-import { BSM, MONEY_KEYS, RVSETS, SM, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, perShare, share, whole } from './model.js';
+import { MONEY_KEYS, RVSETS, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, perShare, share, whole } from './model.js';
 
 const kindCfg = (bank, coef) => ({ MX: ratioGroups(bank ? 'bank' : 'industry', coef), sizeWord: bank ? 'активам' : 'выручке' });
 /** One of the page's indicators or a coefficient of the company's type, at period i. */
@@ -69,14 +69,15 @@ export function RatioTab({ ctx }) {
   const { grid, sel, peers } = ctx, bank = ctx.kind === 'bank', cfg = kindCfg(bank, peers.coef), entry = peers.entry;
   const group = ratioPool(ctx), { own, name, size, poolName } = group, pool = entry.pools[name], ys = entry.ys;
   const who = bank ? 'банков' : 'аналогов';
-  const rowName = k => cfg.MX.flatMap(g => g[1]).find(m => m[0] === k)?.[1] || nameOf(bank, k);
   const { co } = ctx, twelve = isTwelve(co, grid.ytd) && ys.includes(grid.ytd), old = twelve && co.twelve.old;
   const spoiled = ys.filter(i => co.spoiled[i]), all = cfg.MX.flatMap(g => g[1]);
   const pick = picked && picked.t === co.ticker && ys.includes(picked.i) ? picked : spoiled.length ? { k: null, i: spoiled.at(-1) } : null;
   const checked = all.filter(([k]) => ys.some(i => co.hist[i]?.[k] != null || peers.coef?.own?.[i]?.v[k] != null)).length;
   const dirOf = k => all.find(m => m[0] === k)?.[3];
   const me0 = peers.at[co.ticker] || {}, today = peers.today || {};
-  const swList = (list, none) => list.length ? list.map(x => <p key={x.k}><b>{t(rowName(x.k))}</b>{x.of != null && <> {inYear(grid, x.of)}</>} — {t('{w}, чем у {n} {who}', { w: t(WORD[x.word]), n: share(x.n), who: t(who) })}</p>) : <p>{group.enough ? t(none) : noUsual(group)}</p>;
+  // The two lists are the matrix's own points, its upper and its lower half (server: issuer_compare._points).
+  const swList = (list, none) => list.length ? list.map(x => <p key={x.k}><b>{t(nameOf(bank, x.k))}</b>{x.of != null && <> {inYear(grid, x.of)}</>} — {t('{w}, чем у {n} {who}', { w: t(WORD[x.word]), n: share(x.n), who: t(who) })}</p>)
+    : <p>{!group.enough ? noUsual(group) : t(pool.quad.length ? none : 'Пока нет показателей, которые можно сравнить и с другими компаниями, и с прошлыми годами')}</p>;
   const ofYear = k => { const { of } = pool.rows[k], y = wholeYear(co, k, peers.year); return of != null ? <small> {inYear(grid, of)}</small> : y && <small> {t('за {y}', { y })}</small>; };
   /** The column a figure is compared on. */
   const atOf = (k, market) => market ? todayAt(ctx) : pool.rows[k].of ?? peers.year;
@@ -105,9 +106,9 @@ export function RatioTab({ ctx }) {
     return <small>{own1.why || t('нет данных')}</small>;
   };
   return <div className="tabc">
-    <div className="sw"><div className="card" style={{ '--sc': 'var(--success)' }}><h4>{bank ? t('Сильнее других банков') : t('Сильнее отрасли')}</h4>{swList(pool.good, 'Явных преимуществ нет')}</div>
-      <div className="card" style={{ '--sc': 'var(--danger)' }}><h4>{bank ? t('Слабее других банков') : t('Слабее отрасли')}</h4>{swList(pool.bad, 'Явных отставаний нет')}</div></div>
-    <Quad ctx={ctx} points={pool.quad} rows={pool.rows} group={group} poolName={poolName} />
+    <div className="sw"><div className="card" style={{ '--sc': 'var(--success)' }}><h4>{bank ? t('Сильнее других банков') : t('Сильнее отрасли')} · {pool.good.length}</h4>{swList(pool.good, 'Явных преимуществ нет')}</div>
+      <div className="card" style={{ '--sc': 'var(--danger)' }}><h4>{bank ? t('Слабее других банков') : t('Слабее отрасли')} · {pool.bad.length}</h4>{swList(pool.bad, 'Явных отставаний нет')}</div></div>
+    <Quad ctx={ctx} pool={pool} table={all} group={group} poolName={poolName} who={who} />
     <Chord ctx={ctx} chord={ctx.ui.ch === 'years' ? entry.chordYears : pool.chord} poolName={poolName} cfg={cfg} />
     <div className="card box"><div className="hrow"><div><h3>{t('Тепловая карта показателей')}</h3><p className="sub">{t('Слева компания по годам, справа её место среди {n} {w}: {p}', { n: size, w: bank ? tn(size, 'банка', 'банков', 'банков') : tn(size, 'аналога', 'аналогов', 'аналогов'), p: metricPeriod(co, peers.year) })}</p>
       {co.twelve && <p className="sub" data-testid="ratio-checked">{t('{n} {w} проверено', { n: checked, w: tn(checked, 'показатель', 'показателя', 'показателей') })}{spoiled.length > 0 && <> · <b className="bad">{t('{n} {w}, где отчёт не сходится', { n: spoiled.length, w: tn(spoiled.length, 'период', 'периода', 'периодов') })}</b></>} · <button type="button" className="lnk" onClick={() => ctx.openTab('DQ')}>{t('подробнее')}</button></p>}</div><span className="sp" />
@@ -153,38 +154,44 @@ function CoefCell({ ctx, k, i, name, u, first, heat, on, open }) {
 }
 
 /** Growth since January: part of a year, never set against whole ones (server: issuer_compare.PART_YEAR). */
-const SINCE_JANUARY = new Set(['lg', 'dg']);
+const SINCE_JANUARY = new Set(['lg', 'dg', 'npg', 'eqg', 'pgr']);
 
 /** A sentence after a colon; an abbreviation keeps its capitals. */
 const lowered = s => /^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
 
-/** The ratios the matrix has no point for, by why: [[reason, names]]. */
-function missingPoints(ctx, points, rows, group) {
-  const { peers, grid } = ctx, bank = ctx.kind === 'bank', there = new Set(points.map(p => p.k)), hidden = new Set(peers.coef?.hidden || []), own = new Set((peers.coef?.keys || []).map(([k]) => k)), out = new Map();
-  for (const [k] of bank ? BSM : SM) {
-    if (there.has(k) || hidden.has(k) || (COEF[k] && !own.has(k))) continue;
-    const r = rows[k] || {}, whyAt = i => cellOf(ctx, k, i, unitOf(bank, k)).why;
+/** The ratios of the table the matrix has no point for, by why: [[reason, [{k, name, place}]]]; `place` is among the other companies, where there is one. */
+function missingPoints(ctx, { quad, rows }, table, group, who) {
+  const { peers, grid, sel } = ctx, bank = ctx.kind === 'bank', there = new Set(quad.map(p => p.k)), out = new Map();
+  for (const [k, , , direction] of table) {
+    if (!direction || there.has(k)) continue;
+    const r = rows[k] || {}, today = isToday(k), cellAt = i => cellOf(ctx, k, i, unitOf(bank, k)), whyAt = i => cellAt(i).why;
     // Growth of revenue is compared by whole years: it is the last of them that lacks the figure, not the months beside it (AGMKP).
-    const column = wholeYear(ctx.co, k, peers.year) ? peers.year - 1 : peers.year;
-    const why = !group.enough ? t('сравнивать не с кем, нужны хотя бы три компании того же вида')
+    const column = today ? todayAt(ctx) : wholeYear(ctx.co, k, peers.year) ? peers.year - 1 : peers.year;
+    // Today's valuation has its place among the companies of today, whoever filed for the year chosen.
+    const why = !group.enough && !r.pp ? t('сравнивать не с кем, нужны хотя бы три компании того же вида')
       : r.mv == null ? (r.of != null && whyAt(r.of)) || whyAt(column) || t('нет данных')
       : !r.pp ? t('Показатель есть меньше чем у трёх компаний группы')
-      : SINCE_JANUARY.has(k) && peers.year === grid.ytd ? t('с начала года, с целыми годами не сравнивается')
+      : OVER_YEARS.has(k) ? t('рост за несколько лет не с чем сравнить в прошлом компании')
+      : today ? t('нет хотя бы двух прошлых лет, за которые известна эта оценка, чтобы сравнить с сегодняшней')
+      : SINCE_JANUARY.has(k) && sel === grid.ytd && cellAt(sel).value != null ? t('с начала года, с целыми годами не сравнивается')
       : t('нет хотя бы двух прошлых лет с этим показателем, чтобы сравнить компанию с самой собой');
-    out.set(why, [...(out.get(why) || []), t(nameOf(bank, k))]);
+    const place = r.pp ? t('{w}, чем у {n} {who}', { w: t(WORD[r.pp.word]), n: share(r.pp.n), who: t(who) }) : null;
+    out.set(why, [...(out.get(why) || []), { k, name: t(nameOf(bank, k)), place }]);
   }
   return [...out];
 }
 
-const tipOf = p => t('{l}: {v} · лучше, чем в {s} прошлых лет · лучше, чем у {q} аналогов', { l: p.l, v: nf(p.lv, 2), s: share(p.self), q: share(p.peer) });
+const tipOf = p => t('{l}: {v} · лучше, чем в {s} прошлых лет · лучше, чем у {q} аналогов', { l: p.l, v: nf(p.lv, 2), s: share(p.self), q: share(p.peer) }) + (p.today ? ` · ${t('по сегодняшней цене')}` : '');
 
 const NAME_FONT = '600 12px Inter,sans-serif';
 
-function Quad({ ctx, points, rows, group, poolName }) {
+function Quad({ ctx, pool, table, group, poolName, who }) {
   const [ref, cw] = useWidth(640), [, fontIn] = React.useState(false);
   // The names are measured: once more when their font has come.
   React.useEffect(() => { let on = true; document.fonts?.load(NAME_FONT, 'Жa').then(() => on && fontIn(true), () => {}); return () => { on = false; }; }, []);
-  const bank = ctx.kind === 'bank', { grid, co, peers } = ctx, off = missingPoints(ctx, points, rows, group);
+  const bank = ctx.kind === 'bank', { grid, co, peers } = ctx, points = pool.quad, off = missingPoints(ctx, pool, table, group, who);
+  // Today's valuation has no period of a report: the notes of dates are of the others.
+  const dated = points.find(p => !p.today), valued = points.some(p => p.today) && t('Показатели оценки рынком — по сегодняшней цене, их прошлое — по ценам на конец прошлых лет.');
   const ofOther = points.find(p => p.of != null)?.of, latest = peers.year === grid.ytd ? columnHead(co, peers.year) : t('за {y} год', { y: grid.short[peers.year] });
   const S = points.map(p => ({ ...p, l: t(nameOf(bank, p.k)) }));
   const W = Math.min(640, cw), H = W < 520 ? 380 : 440, P = W < 520 ? 22 : 40, PT = 30, PB = 62, cl = v => Math.max(3, Math.min(97, v));
@@ -199,7 +206,8 @@ function Quad({ ctx, points, rows, group, poolName }) {
     : [[t('Слабее отрасли, но выправляется ↘'), W - P, H - PB + 18, 'end', '#a39ae6'], [t('Сильная сторона ↗'), W - P, PT - 10, 'end', 'var(--success)'], [t('↖ Лучше отрасли, но хуже, чем раньше'), P, PT - 10, 'start', '#d6a35e'], [t('↙ Слабое место'), P, H - PB + 18, 'start', 'var(--danger)']];
   const col = p => p.peer >= 50 && p.self >= 50 ? 'var(--success)' : p.peer < 50 && p.self < 50 ? 'var(--danger)' : p.peer >= 50 ? '#d6a35e' : '#a39ae6';
   const groups = [['Сильные стороны', p => p.peer >= 50 && p.self >= 50, 'var(--success)'], ['Лучше отрасли, но слабеет', p => p.peer >= 50 && p.self < 50, '#d6a35e'], ['Отстаёт, но выправляется', p => p.peer < 50 && p.self >= 50, '#a39ae6'], ['Слабые места', p => p.peer < 50 && p.self < 50, 'var(--danger)']];
-  return <div className="card box" ref={ref} data-testid="quad-card"><div className="hrow"><div><h3>{t('Матрица: к себе × к отрасли')}</h3><p className="sub">{t('Каждая точка — один показатель. Чем правее, тем он лучше, чем обычно бывал у компании. Чем выше, тем он лучше, чем у {who}', { who: t(poolName) })}</p></div></div>
+  return <div className="card box" ref={ref} data-testid="quad-card"><div className="hrow"><div><h3>{t('Матрица: к себе × к отрасли')}</h3><p className="sub">{t('Каждая точка — один показатель. Чем правее, тем он лучше, чем обычно бывал у компании. Чем выше, тем он лучше, чем у {who}', { who: t(poolName) })}</p>
+    {points.length > 0 && <p className="sub" data-testid="quad-count">{t('Здесь те же показатели, что и в списках выше: всего {n}, сильнее — {a}, слабее — {b}', { n: points.length, a: pool.good.length, b: pool.bad.length })}</p>}</div></div>
     {!pts.length ? <p className="placeholder">{t('Для матрицы нужно хотя бы три года отчётности и две компании для сравнения.')}</p> : <div className="qwrap">
       <svg className="quad" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('Матрица показателей: {a} сильных сторон, {b} слабых мест', { a: raw.filter(groups[0][1]).length, b: raw.filter(groups[3][1]).length })}>
         <rect x={X(50)} y={PT} width={W - P - X(50)} height={Y(50) - PT} fill="color-mix(in srgb,var(--success) 7%,transparent)" />
@@ -215,9 +223,9 @@ function Quad({ ctx, points, rows, group, poolName }) {
       </svg>
       <div className="qsum">{groups.map(([n, f, c]) => <div key={n} style={{ '--qc': c }}><b>{t(n)} · {raw.filter(f).length}</b><span>{raw.filter(f).map(p => p.of != null ? `${p.l} (${grid.short[p.of]})` : p.l).join(', ') || '—'}</span></div>)}</div></div>}
     {points.some(p => p.k === 'yiea') && <p className="smallnote" style={{ marginTop: 8 }} data-testid="quad-income">{t('«Процентные доходы» — сколько банк получил с каждых 100 сум процентных активов за год, «Непроц. доходы» — доля остальных доходов в операционном доходе.')}</p>}
-    {off.length > 0 && <div className="qoff" data-testid="quad-off"><b>{t('Нет в матрице: {n}', { n: off.reduce((n, [, names]) => n + names.length, 0) })}</b><ul>{off.map(([why, names]) => <li key={why}><b>{names.join(', ')}</b>: {lowered(why)}</li>)}</ul></div>}
-    {peers.entry.of != null ? points.length > 0 && <p className="smallnote" style={{ marginTop: 8 }} data-testid="quad-note">{[ofOther != null && t('Точки-кольца — за {y} год: и у компании, и у тех, с кем её сравнивают, потому что за 12 месяцев их не посчитать.', { y: grid.short[ofOther] }), points.some(p => p.of == null) && t('Остальные точки — {d}.', { d: latest })].filter(Boolean).join(' ')}</p>
-      : <p className="smallnote" style={{ marginTop: 8 }}>{t('«К себе»: последнее значение ({a}) сравнивается с прошлыми годами компании. «К отрасли»: сравнение по отчётности за {b}.', { a: isFallback(ctx.co, pts[0]?.last) ? columnHead(ctx.co, pts[0].last) : metricPeriod(ctx.co, pts[0] ? pts[0].last : ctx.sel), b: metricPeriod(ctx.co, ctx.peers.year) })}</p>}</div>;
+    {off.length > 0 && <div className="qoff" data-testid="quad-off"><b>{t('Нет в матрице: {n}', { n: off.reduce((n, [, names]) => n + names.length, 0) })}</b><ul>{off.map(([why, names]) => <li key={why}>{names.map(({ k, name, place }, i) => <React.Fragment key={k}>{i > 0 && ', '}<b>{name}</b>{place && ` (${place})`}</React.Fragment>)}: {lowered(why)}</li>)}</ul></div>}
+    {peers.entry.of != null ? points.length > 0 && <p className="smallnote" style={{ marginTop: 8 }} data-testid="quad-note">{[ofOther != null && t('Точки-кольца — за {y} год: и у компании, и у тех, с кем её сравнивают, потому что за 12 месяцев их не посчитать.', { y: grid.short[ofOther] }), points.some(p => p.of == null && !p.today) && t('Остальные точки — {d}.', { d: latest }), valued].filter(Boolean).join(' ')}</p>
+      : <p className="smallnote" style={{ marginTop: 8 }}>{[(dated || !points.length) && t('«К себе»: последнее значение ({a}) сравнивается с прошлыми годами компании. «К отрасли»: сравнение по отчётности за {b}.', { a: isFallback(co, dated?.last) ? columnHead(co, dated.last) : metricPeriod(co, dated ? dated.last : ctx.sel), b: metricPeriod(co, peers.year) }), valued].filter(Boolean).join(' ')}</p>}</div>;
 }
 
 function Chord({ ctx, chord, poolName, cfg }) {

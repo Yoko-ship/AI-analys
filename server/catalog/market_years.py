@@ -12,8 +12,9 @@ capital of that year's report is today's less the free issues since
 
 What the store holds is gathered for every issuer at once with the market table
 (`of_all`, in the background) and set against the issuer's own report when its
-comparison is made (`priced`). Nothing here enters a median, a place or a score:
-other companies are compared by today's price alone.
+comparison is made (`priced`). It tells whether today's multiple is usual for the
+company itself (the matrix, `issuer_compare._points`); nothing here enters a median,
+a place among others or a score: other companies are compared by today's price alone.
 """
 from __future__ import annotations
 

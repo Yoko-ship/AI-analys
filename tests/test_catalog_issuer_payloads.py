@@ -222,6 +222,20 @@ def test_browser_fixture_is_what_the_server_sends_now():
         assert json.loads(path.read_text(encoding='utf-8')) == payload, 'rebuild: PYTHONPATH=. python tests/test_catalog_issuer_payloads.py --write'
 
 
+def test_every_recorded_period_lists_the_very_points_of_its_matrix():
+    """January 2027: «сверху сколько коэффициентов и снизу в матрице сколько» — one list, of every type, year and group."""
+    counted = set()
+    for path in (OUT, MADE_UP_OUT):
+        for answers in json.loads(path.read_text(encoding='utf-8'))['compare'].values():
+            for ticker, answer in answers.items():
+                for sel, entry in answer['sel'].items():
+                    for name, pool in entry['pools'].items():
+                        assert sorted(x['k'] for x in (*pool['good'], *pool['bad'])) == sorted(p['k'] for p in pool['quad']), (ticker, sel, name)
+                        if pool['quad']:
+                            counted.add(answer['coef']['family'])
+    assert {'enterprise', 'leasing'} <= counted
+
+
 def test_the_recorded_answers_stay_small_enough_to_be_published():
     """Every change of the server's answer rewrites them, and a change that adds
     more text than is scanned for secrets is refused whole (1.6 MB in one line was)."""

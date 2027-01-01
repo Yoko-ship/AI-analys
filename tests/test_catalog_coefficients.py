@@ -357,6 +357,83 @@ def test_an_enterprise_form_filed_by_a_financial_company_is_not_an_enterprise():
     assert others['years'][5]['all'] == ['BBBB', 'CCCC'], 'nor is it among the enterprises'
 
 
+# ---------------------------------------- the lists above the matrix and its points
+GROWN = tuple(map(str, range(2021, 2026)))
+
+
+def grown(ticker, rate, template='industry', debt=1.0):
+    """Five whole years: sales and profit grow by `rate`, the balance by a tenth, bank loans stand at `debt` times the usual."""
+    base = {**ENTERPRISE, 'F1:110': 10_000_000.0, 'F1:400': 11_000_000.0, 'F1:770': 10_999_400.0, 'F2:040': -10.0, 'F2:090': 5.0, 'F2:190': 0.0} if template == 'leasing' else ENTERPRISE
+    at = lambda line, i: base[line] * (rate if line.startswith('F2') else 1.1) ** i * (debt if line in ('F1:570', 'F1:730') else 1)
+    co, _ = struck(template if template == 'leasing' else 'industry', {line: {y: at(line, i) for i, y in enumerate(GROWN)} for line in base}, GROWN, ticker=ticker)
+    co.template = template
+    return co
+
+
+def compared(template='industry', market=None):
+    cos = {t: grown(t, rate, template, debt) for t, rate, debt in (('AAAA', 1.3, 2.0), ('BBBB', 1.2, 1.0), ('CCCC', 1.05, .5), ('DDDD', 1.25, .8))}
+    return cmp.compare_view(cos['AAAA'], 'x', cos, {**dict.fromkeys(cos, 'x'), 'DDDD': 'y'}, market or {})
+
+
+@pytest.mark.parametrize('template', ['industry', 'leasing', 'insurance', 'financial'])
+def test_the_lists_above_the_matrix_are_its_points_and_nothing_else(template):
+    """UZMK, January 2027: eight coefficients in «Сильнее / Слабее отрасли», eight points, and only one of them the same."""
+    view, drawn = compared(template), 0
+    directed = {k: d for k, _, d in view['coef']['keys']} | {k: d for k, _, d in cmp.MX}
+    for sel, entry in view['sel'].items():
+        for name, pool in entry['pools'].items():
+            points, good, bad = {p['k']: p for p in pool['quad']}, [x['k'] for x in pool['good']], [x['k'] for x in pool['bad']]
+            assert sorted([*good, *bad]) == sorted(points) and len(points) == len(pool['quad']), (sel, name)
+            assert all(points[k]['peer'] >= 50 for k in good) and all(points[k]['peer'] < 50 for k in bad)
+            assert all(p['peer'] == pool['rows'][k]['pp']['gd'] for k, p in points.items()), 'the place of the table'
+            for side in (pool['good'], pool['bad']):
+                assert [x['n'] for x in side] == sorted((x['n'] for x in side), reverse=True) and all({'n': x['n'], 'word': x['word']}.items() <= pool['rows'][x['k']]['pp'].items() for x in side)
+            left = {k for k, r in pool['rows'].items() if r['pp']} - set(points)
+            assert all(directed[k] for k in points) and (int(sel) < 4 or left <= c.OVER_YEARS), (sel, left)  # growth has two earlier years from 2024 on
+            drawn += len(points)
+    assert drawn
+
+
+def test_every_coefficient_with_a_place_in_the_industry_and_in_the_past_has_a_point_no_matter_how_many():
+    """What UZMK's lists had and its matrix had not: the loans to equity, the net debt to EBITDA, the growth of profit."""
+    pool = compared()['sel'][5]['pools']['all']
+    points = {p['k'] for p in pool['quad']}
+    assert {'rg', 'roe', 'dte', 'nde', 'npg', 'roic', 'qlq', 'alq', 'ret'} <= points and len(pool['good']) + len(pool['bad']) > 8
+    assert pool['rows']['cga']['pp'] is not None and pool['rows']['cgp']['pp'] is not None and not points & c.OVER_YEARS, 'a rate of its own number of years has no past to set it against'
+    bare = compared()['sel'][5]
+    assert [p['k'] for p in bare['pools']['all']['quad']][:3] == ['rg', 'gm', 'om'], 'the familiar ones first: a shared place is named by the first of them'
+
+
+def test_growth_since_january_is_ranked_and_has_no_point():
+    cos = {}
+    for n, ticker in enumerate(('AAAA', 'BBBB', 'CCCC')):
+        keys, rows, quarters, fin = nine_months()
+        rows['F1:480']['asof:2026-09-30'] += 10.0 * n
+        rows['F1:770']['asof:2026-09-30'] -= 10.0 * n
+        cos[ticker], _ = struck('industry', rows, keys, quarters, fin, ticker=ticker)
+    view = cmp.compare_view(cos['AAAA'], 'x', cos, dict.fromkeys(cos, 'x'), {})
+    pool = view['sel'][max(view['sel'])]['pools']['all']
+    assert pool['rows']['eqg']['pp'] is not None and not {'eqg', 'npg'} & {p['k'] for p in (*pool['quad'], *pool['good'], *pool['bad'])}
+
+
+def test_the_round_matrix_and_the_marks_count_what_they_did():
+    view = compared()
+    assert view['coef']['chord'] == len(cmp.SM) - 1
+    used = {x['k'] for r in view['sel'][5]['pools']['all']['chord']['rivals'] for part in ('w', 'l', 'eq') for x in r[part]}
+    assert used and used <= {k for k, _ in cmp.SM}
+
+
+def test_the_page_lists_the_very_coefficients_the_server_may_draw():
+    """The page names what has no point by its own table: every row with a direction (coefficients.js: ratioGroups)."""
+    js = Path(__file__).parents[1] / 'frontend/src/features/catalog/issuer'
+    model, words = ((js / name).read_text(encoding='utf-8') for name in ('model.js', 'coefficients.js'))
+    own = lambda name: re.findall(r"\['(\w+)', '[^']+', '[^']+', (-?1|0), ", model.split(f'export const {name} = [')[1].split('\n];')[0])
+    for name, table in (('MX', cmp.MX), ('BMX', cmp.BMX)):
+        assert sorted((k, int(d)) for k, d in own(name)) == sorted((k, d) for k, _, d in table)
+    placed = set(re.findall(r"'(\w+)'", words.split('const PLACES = {')[1].split('\nconst LAST')[0])) | {'ps', 'eve'}
+    assert {k for keys in c.KEYS.values() for k, _, d in keys if d} <= placed
+
+
 def test_an_insurer_has_no_interest_cover():
     assert 'ic' in c.HIDDEN['insurance'] and 'ic' not in {k for k, *_ in c.KEYS['insurance']}
 

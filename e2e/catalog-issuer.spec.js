@@ -12,6 +12,9 @@ const payloads=recorded('catalog_issuer_payloads');
 // The made-up companies of the same test stand beside the real ones.
 for(const [what,answers] of Object.entries(recorded('catalog_made_up_payloads')))for(const ccy in answers)Object.assign(payloads[what][ccy],answers[ccy]);
 const {DICT}=await import('../frontend/src/features/catalog/issuer/i18n-dict.js');
+const {ratioGroups}=await import('../frontend/src/features/catalog/issuer/coefficients.js');
+/** The coefficients of the company's table that are better higher or better lower: each has a point in the matrix or a line that says why not. */
+const directed=ticker=>{const {coef,kind}=payloads.compare.UZS[ticker];return ratioGroups(kind,coef).flatMap(([,rows])=>rows).filter(([,,,dir])=>dir).map(([k])=>k);};
 const companies=[
   {ticker:'ABKZ',company_name:'Акционерное общество «Алмалыкский керамический завод»',sector:'manufacturing',nsbu_count:24,total_count:24},
   {ticker:'CBSK',company_name:'«Чиланзарский строительный комбинат»',sector:'construction',nsbu_count:18,total_count:18},
@@ -2029,6 +2032,11 @@ const ofLastYear=(body)=>{
   body.twelve.metrics.cor={value:7.2,status:'one_off',marks:['one_off']};
   return body;
 };
+/** The lists above the matrix as the server makes them: its upper and its lower half (issuer_compare._points). */
+const halves=pool=>{
+  const side=up=>pool.quad.filter(p=>p.peer>=50===up).map(p=>({k:p.k,n:up?p.peer:100-p.peer,word:up?'better':'worse',...(p.of!=null&&{of:p.of})})).sort((a,b)=>b.n-a.n);
+  pool.good=side(true);pool.bad=side(false);
+};
 const matrixOf=(points)=>{
   const answer=structuredClone(payloads.compare.UZS.HMKB),entry=answer.sel['6'],year=answer.years['6'];
   for(const t of ['BNKA','BNKB','BNKC'])year.at[t]={...year.at.SQBN};
@@ -2038,7 +2046,7 @@ const matrixOf=(points)=>{
     for(const k of ['lg','dg','nim','yiea','iea','spr','nis','cir','roe','roa','res','ldr','er','liq'])pool.rows[k]={mv:12,pmed:10,pp:{gd:75,word:'better',n:75},...of(k)};
     pool.rows.cor={pmed:2,of:5};pool.rows.spr={mv:4,of:5};
     pool.quad=points.map((k,i)=>({k,self:12+i*9,peer:90-i*9,lv:12,last:6,...of(k)}));
-    pool.good=[{k:'nim',n:75,word:'better',of:5},{k:'er',n:75,word:'better'}];
+    halves(pool);
   }
   return answer;
 };
@@ -2058,13 +2066,13 @@ for(const [width,theme,language] of [[1440,'dark','ru'],[390,'light','ru'],[390,
       if(language==='ru'){
         await expect(card.getByTestId('quad-note')).toHaveText('Точки-кольца — за 2025 год: и у компании, и у тех, с кем её сравнивают, потому что за 12 месяцев их не посчитать. Остальные точки — на 30.09.2026.');
         await expect(card.locator('.qsum')).toContainText('NIM (2025)');
-        await expect(off).toContainText('Нет в матрице: 7');
-        await expect(off.locator('li').filter({hasText:'Рост кредитов, Рост депозитов'})).toContainText('с начала года, с целыми годами не сравнивается');
-        await expect(off.locator('li').filter({hasText:'Спред'})).toHaveText('Спред: показатель есть меньше чем у трёх компаний группы');
+        await expect(off).toContainText(`Нет в матрице: ${directed('HMKB').length-8}`);
+        await expect(off.locator('li').filter({hasText:/Рост кредитов \(лучше, чем у 75% банков\), Рост депозитов \(/})).toContainText('с начала года, с целыми годами не сравнивается');
+        await expect(off.locator('li').filter({hasText:/, Спред, /})).toContainText(': показатель есть меньше чем у трёх компаний группы');
         await expect(off.locator('li').filter({hasText:'Стоимость риска'})).toContainText(/разов/i);
         await expect(off.locator('li').filter({hasText:'ROA'})).toContainText('двух прошлых лет');
-        await expect(issuer.locator('.sw')).toContainText('NIM — чистая процентная маржа за 2025 год');
-        await expect(issuer.locator('.sw')).not.toContainText('Капитал к активам за 2025');
+        await expect(issuer.locator('.sw')).toContainText('NIM за 2025 год');
+        await expect(issuer.locator('.sw')).not.toContainText('Капитал/активы за 2025');
         await expect(issuer).not.toContainText(/за за /);
         const row=issuer.locator('table.mx tr').filter({hasText:'NIM — чистая процентная маржа'});
         await expect(row.locator('td.pp')).toContainText('за 2025 год');
@@ -2076,33 +2084,105 @@ for(const [width,theme,language] of [[1440,'dark','ru'],[390,'light','ru'],[390,
     });
   });
 
-// «Барча эмитентларни кўриб чиқ»: of any company and any year, a ratio has a point or a line that says why not.
-for(const [ticker,scored] of [['HMKB',15],['SQBN',15],['ABKZ',11],['CBSK',11],['AGMKP',11],['UZAS',null],['TSTA',null],['LSTA',null],['EXCH',null]])
-  test(`no ratio leaves the matrix without a word, whatever the year (${ticker})`,async({page})=>{
+/** What the lists above the matrix, the matrix's own lists and the lines under it say, as a reader sees them. */
+const readMatrix=page=>page.getByTestId('issuer-page').evaluate(el=>{
+  const all=(css,from=el)=>[...from.querySelectorAll(css)],count=x=>Number(x.textContent.split('·').at(-1)),card=el.querySelector('[data-testid="quad-card"]');
+  return {heads:all('.sw h4').map(count),above:all('.sw .card').map(c=>all('p b',c).map(b=>b.textContent)),
+    quarters:all('.qsum b',card).map(count),below:all('.qsum span',card).map(x=>x.textContent==='—'?[]:x.textContent.split(', ').map(n=>n.replace(/ \([^)]*\d{4}[^)]*\)$/,''))),
+    off:all('[data-testid="quad-off"] li b',card).map(b=>b.textContent),offCount:Number(card.querySelector('[data-testid="quad-off"] > b')?.textContent.split(': ').at(-1)||0),
+    whys:all('[data-testid="quad-off"] li',card).map(li=>li.textContent.split(': ').slice(1).join(': ')),told:card.querySelector('[data-testid="quad-count"]')?.textContent||''};
+});
+const sameAboveAndBelow=async(page,ticker,at)=>{
+  const m=await readMatrix(page),[strong,weakens,mends,weak]=m.below.length?m.below:[[],[],[],[]],sorted=x=>[...x].sort();
+  expect(sorted(m.above[0]),`${at}: stronger`).toEqual(sorted([...strong,...weakens]));
+  expect(sorted(m.above[1]),`${at}: weaker`).toEqual(sorted([...mends,...weak]));
+  expect(m.heads,`${at}: the counts of the lists`).toEqual(m.above.map(x=>x.length));
+  if(m.below.length)expect(m.quarters,`${at}: the counts of the matrix`).toEqual(m.below.map(x=>x.length));
+  const points=m.heads[0]+m.heads[1];
+  if(points)expect(m.told.match(/\d+/g).map(Number),`${at}: the line under the title`).toEqual([points,...m.heads]);
+  expect(m.offCount,`${at}: the count of what is not there`).toBe(m.off.length);
+  expect(points+m.off.length,`${at}: every coefficient is drawn or explained`).toBe(directed(ticker).length);
+  expect(new Set([...m.above.flat(),...m.off]).size,`${at}: none of them twice`).toBe(directed(ticker).length);
+  for(const why of m.whys)expect(why.length,`${at}: ${why}`).toBeGreaterThan(12);
+  return points;
+};
+
+// January 2027 (UZMK): «сверху смотри сколько коэффициентов и снизу в матрице сколько» — 4 + 4 above, 8 points below, one of them the same.
+// «Барча эмитентларни кўриб чиқ»: of any company, any year and either group, a coefficient has a point or a line that says why not.
+for(const [ticker,most] of [['HMKB',0],['SQBN',0],['ABKZ',8],['CBSK',8],['AGMKP',8],['UZAS',0],['TSTA',22],['TSTD',17],['LSTA',14],['EXCH',0]])
+  test(`the lists above the matrix hold the very coefficients of its points, whatever the year and the group (${ticker})`,async({page})=>{
     await setup(page,{ticker,func:'RAT'});
     const issuer=page.getByTestId('issuer-page'),card=issuer.getByTestId('quad-card'),years=issuer.getByRole('group',{name:'Год'}).getByRole('button');
     await expect(card).toBeVisible();
-    const sums=new Set();
+    const seen=[];
     for(const button of await years.all()){
       await button.click();
       await expect(button).toHaveAttribute('aria-pressed','true');
       if(!await card.count())continue; // the made-up companies are recorded for the latest period alone
-      const points=await card.locator('.qsum b').evaluateAll(list=>list.reduce((n,b)=>n+Number(b.textContent.split('·').at(-1)),0));
-      const lines=await card.getByTestId('quad-off').locator('li').allInnerTexts();
-      const off=lines.reduce((n,line)=>n+line.split(': ')[0].split(', ').length,0);
-      for(const line of lines)expect(line.split(': ').slice(1).join(': ').length,line).toBeGreaterThan(12);
-      sums.add(points+off);
+      for(const choice of await issuer.getByRole('group',{name:'Группа сравнения'}).getByRole('button').all()){
+        if(await choice.isDisabled())continue;
+        await choice.click();
+        seen.push(await sameAboveAndBelow(page,ticker,`${ticker}, ${await button.innerText()}, ${await choice.innerText()}`));
+      }
     }
-    expect([...sums],'the same ratios every year, drawn or explained').toHaveLength(1);
-    if(scored)expect([...sums]).toEqual([scored]);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(Math.max(...seen)).toBe(most);
   });
+
+for(const [ticker,width,theme,language] of [['TSTA',1440,'light','ru'],['TSTA',390,'dark','ru'],['TSTA',390,'light','uz'],['LSTA',390,'light','en'],['LSTA',1440,'dark','uz'],['HMKB',390,'dark','ru'],['TSTA',320,'dark','en']])
+  test(`the same lists on every screen and in every language (${ticker}, ${width}px, ${theme}, ${language})`,async({page},testInfo)=>{
+    await setup(page,{ticker,func:'RAT',width,theme,language});
+    const issuer=page.getByTestId('issuer-page'),card=issuer.getByTestId('quad-card'),off=card.getByTestId('quad-off');
+    await expect(card).toBeVisible();
+    await sameAboveAndBelow(page,ticker,ticker);
+    await noSideways(page);
+    for(const part of [issuer.locator('.sw'),card])if(language!=='ru')expect(await part.innerText(),'no Russian').not.toMatch(/[А-Яа-яЁё]/);
+    if(ticker==='TSTA'&&language==='ru'){
+      // A rate over several years keeps its place in the industry beside the reason it has no point.
+      await expect(off.locator('li').filter({hasText:'Рост капитала за 5 лет'})).toContainText(/Рост капитала за 5 лет \((лучше|хуже), чем у \d+% аналогов\)/);
+      await expect(off.locator('li').filter({hasText:'Рост капитала за 5 лет'})).toContainText('не с чем сравнить в прошлом компании');
+      await expect(card).toContainText('по сегодняшней цене');
+    }
+    // The bank has one other recorded beside it: nobody to compare with is not «no clear advantages».
+    if(ticker==='HMKB')await expect(issuer.locator('.sw')).not.toContainText('Явных');
+    await page.screenshot({path:testInfo.outputPath(`lists-${ticker}-${width}-${theme}-${language}.png`),fullPage:true});
+  });
+
+test('a company with a place among others and no past of its own is not told it has no advantages',async({page})=>{
+  await setup(page,{ticker:'ABKZ',func:'RAT',query:'&y=2020'});
+  const issuer=page.getByTestId('issuer-page');
+  await expect(issuer.getByTestId('quad-card').locator('.qp')).toHaveCount(0);
+  for(const side of await issuer.locator('.sw .card').all())await expect(side).toContainText('Пока нет показателей, которые можно сравнить и с другими компаниями, и с прошлыми годами');
+  await expect(issuer.locator('.sw')).not.toContainText('Явных');
+  // Too few filed for 2025, but today's valuation is ranked among the companies of today: it is not said to have nobody beside it.
+  await page.goto('/catalog?t=ABKZ&f=RAT&y=2025');
+  const lines=issuer.getByTestId('quad-off').locator('li');
+  await expect(lines.filter({hasText:'не с кем'})).toHaveCount(1);
+  await expect(lines.filter({hasText:'не с кем'})).not.toContainText('аналогов');
+  await expect(lines.filter({hasText:'P/E ('})).toContainText('двух прошлых лет');
+});
+
+test('the prices that are on their way are named as such among what the matrix lacks',async({page})=>{
+  const answer=structuredClone(payloads.compare.UZS.TSTA);
+  for(const entry of Object.values(answer.sel))for(const pool of Object.values(entry.pools)){
+    for(const k of ['pe','pb','dy','ps','eve'])pool.rows[k]={};
+    pool.quad=pool.quad.filter(p=>!p.today);halves(pool);
+  }
+  delete answer.coef.priced;for(const k of ['pe','pb','dy','ps','eve'])delete answer.years[answer.live].at.TSTA[k];
+  await withCompare('TSTA',answer,async()=>{
+    await setup(page,{ticker:'TSTA',func:'RAT'});
+    await sameAboveAndBelow(page,'TSTA','no prices');
+    await expect(page.getByTestId('quad-card')).not.toContainText('по сегодняшней цене');
+    await expect(page.getByTestId('quad-off').locator('li').filter({hasText:'P/E'})).toContainText(/цен/);
+  });
+});
 
 test('an empty matrix names every ratio it lacks, and a matrix of one date has no note of two',async({page})=>{
   await withCompare('HMKB',matrixOf([]),async()=>{
     await setup(page,{ticker:'HMKB',func:'RAT',view:ofLastYear});
     const card=page.getByTestId('quad-card');
     await expect(card.locator('.qp')).toHaveCount(0);
-    await expect(card.getByTestId('quad-off')).toContainText('Нет в матрице: 15');
+    await expect(card.getByTestId('quad-off')).toContainText(`Нет в матрице: ${directed('HMKB').length}`);
   });
   await setup(page,{ticker:'AGMKP',func:'RAT'});
   await expect(page.getByTestId('quad-card')).toBeVisible();
@@ -2169,6 +2249,32 @@ for(const [theme,language] of [['dark','ru'],['light','uz'],['light','en']])for(
         }
       }
     });
+  });
+
+// An enterprise has more points than a bank: the whole table but its amounts and its rates over years.
+for(const [theme,language] of [['dark','ru'],['light','uz'],['light','en']])
+  test(`twenty-odd points of an enterprise stay readable (${theme}, ${language})`,async({page},testInfo)=>{
+    const keys=payloads.compare.UZS.TSTA.sel['6'].pools.all.quad.map(p=>p.k);
+    expect(keys.length).toBeGreaterThan(20);
+    for(let seed=1;seed<=4;seed++){
+      let n=seed*7919;const next=m=>(n=(n*1103515245+12345)%2147483648)%m,answer=structuredClone(payloads.compare.UZS.TSTA);
+      const at=Object.fromEntries(keys.map(k=>[k,[next(5)*25,Math.round(next(12)/11*100)]]));
+      for(const pool of Object.values(answer.sel['6'].pools)){pool.quad.forEach(p=>{[p.self,p.peer]=at[p.k];});halves(pool);}
+      await withCompare('TSTA',answer,async()=>{
+        await setup(page,{ticker:'TSTA',func:'RAT',theme,language});
+        const card=page.getByTestId('quad-card'),svg=card.locator('svg.quad');
+        await page.evaluate(()=>document.fonts.ready);
+        for(const width of [1440,390,320]){
+          await page.setViewportSize({width,height:width<700?844:1000});
+          await expect.poll(async()=>await svg.evaluate(el=>Math.abs(el.getBoundingClientRect().width-Number(el.getAttribute('width')))<1&&Number(el.getAttribute('width'))<=innerWidth)).toBe(true);
+          expect.soft(await svg.evaluate(printedOver),`${seed}, ${width}px`).toEqual([]);
+          await sameAboveAndBelow(page,'TSTA',`${seed}, ${width}px`);
+          expect.soft((await card.locator('.qp text').count())/(await card.locator('.qp').count()),`${seed}, ${width}px: named points`).toBeGreaterThan(.5);
+          await noSideways(page);
+          if(seed===1)await card.screenshot({path:testInfo.outputPath(`crowd-${width}.png`)});
+        }
+      });
+    }
   });
 
 for(const [width,language] of [[1440,'ru'],[390,'uz'],[390,'en']])
