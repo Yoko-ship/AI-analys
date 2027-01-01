@@ -9,25 +9,25 @@ import "./siteFooter.css";
 const COPY = {
   ru: {
     about: "Котировки, отчёты и показатели компаний фондового рынка Узбекистана.",
-    market: "Рынок", shares: "Акции", bonds: "Облигации", catalog: "Каталог", compare: "Сравнение компаний",
+    market: "Рынок", shares: "Акции", bonds: "Облигации", catalog: "Каталог", compare: "Сравнение компаний", backtest: "Бэктест",
     more: "Ещё", news: "Новости", calendar: "Календарь событий", currency: "Курсы валют в банках", feedback: "Обратная связь",
     sources: "Откуда данные", quotes: "Котировки", exchange: "РФБ «Тошкент»", reports: "Отчётность компаний",
   },
   uz: {
     about: "O‘zbekiston fond bozoridagi kompaniyalarning kotirovkalari, hisobotlari va ko‘rsatkichlari.",
-    market: "Bozor", shares: "Aksiyalar", bonds: "Obligatsiyalar", catalog: "Katalog", compare: "Kompaniyalarni taqqoslash",
+    market: "Bozor", shares: "Aksiyalar", bonds: "Obligatsiyalar", catalog: "Katalog", compare: "Kompaniyalarni taqqoslash", backtest: "Bektest",
     more: "Yana", news: "Yangiliklar", calendar: "Voqealar taqvimi", currency: "Banklarda valyuta kurslari", feedback: "Fikr-mulohaza",
     sources: "Ma’lumotlar qayerdan", quotes: "Kotirovkalar", exchange: "“Toshkent” RFB", reports: "Kompaniyalar hisobotlari",
   },
   en: {
     about: "Quotes, reports and figures of the companies on Uzbekistan’s stock market.",
-    market: "Market", shares: "Shares", bonds: "Bonds", catalog: "Catalog", compare: "Compare companies",
+    market: "Market", shares: "Shares", bonds: "Bonds", catalog: "Catalog", compare: "Compare companies", backtest: "Backtest",
     more: "More", news: "News", calendar: "Events calendar", currency: "Bank exchange rates", feedback: "Feedback",
     sources: "Data sources", quotes: "Quotes", exchange: "Tashkent Stock Exchange", reports: "Company reports",
   },
 };
 const COLUMNS = [
-  ["market", [["shares", "/market"], ["bonds", BONDS_ADDRESS], ["catalog", "/catalog"], ["compare", "/compare"]]],
+  ["market", [["shares", "/market"], ["bonds", BONDS_ADDRESS], ["catalog", "/catalog"], ["compare", "/compare"], ["backtest", "/backtest"]]],
   ["more", [["news", "/news"], ["calendar", "/news?tab=calendar"], ["currency", "/currency"], ["feedback", "/feedback"]]],
 ];
 

@@ -1,5 +1,8 @@
 """ТЗ «единый расчёт» §7: «Аналоги» и медианы compare one and the same twelve months."""
+import pytest
+
 from server.catalog import issuer_compare as c, issuer_model as m, usd_rates
+from unified.metrics import BANK
 
 GRID = {'keys': ['2024', '2025', 'asof:2026-09-30'], 'ytd': 2, 'months': 9, 'ytdDate': '2026-09-30', 'n': 3,
         'index': {'2024': 0, '2025': 1, 'asof:2026-09-30': 2}}
@@ -236,3 +239,83 @@ def test_a_full_year_that_stands_for_the_twelve_months_keeps_its_filed_figure_to
     assert 'roe' not in (v['years'][0]['at']['AAA'].get('marks') or {}), 'no other year has it'
     v = view(issuer('BBB', 8.0, kind='last_year', end='2025-12-31'), co, issuer('CCC', 10.0))
     assert v['years'][1]['at']['AAA']['marks']['roe']['value'] == -37.63, 'listed among the peers of that year'
+
+
+YEARS = ['2022', '2023', '2024', '2025', 'asof:2026-09-30']
+LONG = {'keys': YEARS, 'ytd': 4, 'months': 9, 'ytdDate': '2026-09-30', 'n': 5, 'index': {k: i for i, k in enumerate(YEARS)}}
+
+
+def bank(ticker, costs, twelve=None, gone=()):
+    """A bank of 100 a year of operating income, so its costs are its cost-to-income. `twelve`
+    is that of its twelve months; without one they cannot be assembled and 2025 stands for them (MCBA)."""
+    part = [1, 1, 1, 1, .75]
+    flow = lambda v: [None if i in gone else x * p for i, (x, p) in enumerate(zip(v if isinstance(v, list) else [v] * 5, part))]
+    lines = {'A': [1000, 1100, 1200, 1300, 1400], 'L': [900, 980, 1060, 1140, 1220], 'E': [100, 120, 140, 160, 180], 'II': flow(150), 'IE': flow(80), 'NI': flow(50), 'NE': flow(20),
+             'OPX': flow([*costs, costs[-1]]), 'NP': flow(20), 'CASH': [100, 110, 120, 130, 210], 'CBU': [0] * 5, 'IB': [0] * 5}
+    co = m.Issuer(ticker, 'bank', LONG, lines)
+    year = m.full_history(co)[3]
+    metrics = {k: {'value': year[k], 'status': 'ok' if year[k] is not None else 'no_data', 'marks': [] if year[k] is not None else ['no_data']} for k in BANK}
+    if twelve is not None:
+        metrics['cir'] = {'value': twelve, 'status': 'ok', 'marks': []}
+    co.twelve = {'end': '2026-09-30', 'base': {'kind': 'ttm', 'year': 2026, 'end': '2026-09-30'} if twelve is not None else {'kind': 'last_year', 'year': 2025, 'end': '2025-12-31'},
+                 'flows': {}, 'metrics': metrics}
+    return co
+
+
+def banks(*group):
+    return c.compare_view(group[0], 'bank', {x.ticker: x for x in group}, {}, {})
+
+
+def test_a_bank_on_its_last_full_year_is_set_against_that_year_of_the_others():
+    """Mikrokreditbank, December 2026: five points in the matrix of 9 months of 2026 and fourteen in that of 2025.
+    Its profit is of 2025, the other banks' of twelve months to September, so most ratios had nobody to be set against."""
+    v = banks(bank('AAA', [60, 50, 40, 55]), bank('BBB', [45, 45, 45, 45], 90.0), bank('CCC', [70, 70, 70, 70], 91.0), bank('DDD', [30, 30, 30, 30], 92.0, gone=(3,)))
+    entry, year = v['sel'][4], v['sel'][3]
+    row, own = entry['pools']['all']['rows'], year['pools']['all']['rows']
+    assert (row['cir']['mv'], row['cir']['pmed'], row['cir']['of']) == (pytest.approx(55), pytest.approx(55), 3), '2025 beside 2025; DDD has no such year and is left out'
+    assert row['cir']['pp'] == own['cir']['pp'] and row['cir']['pp']['gd'] == 50.0 and 'why' not in row['cir']
+    assert 'of' not in row['liq'] and row['liq']['mv'] == 210 / 1400 * 100, 'a balance ratio stays with the latest balance'
+    quad = {p['k']: p for p in entry['pools']['all']['quad']}
+    assert quad['cir'] == {'k': 'cir', 'self': pytest.approx(100 / 3), 'peer': 50.0, 'lv': pytest.approx(55), 'last': 4, 'of': 3}, 'against 2022, 2023 and 2024, not against 2025 itself'
+    assert {'cir', 'nis', 'roe', 'roa', 'er', 'liq'} <= set(quad) and 'of' not in quad['er']
+    assert entry['of'] == 3 and {p['k']: p.get('of') for p in entry['overview']}['cir'] == 3
+    assert all(x.get('of') == 3 for x in (*entry['pools']['all']['good'], *entry['pools']['all']['bad']) if x['k'] in BANK)
+
+
+def test_the_year_that_stands_for_twelve_months_is_not_counted_twice_in_the_banks_own_history():
+    cir = banks(bank('AAA', [60, 50, 40, 55]), bank('BBB', [45] * 4, 90.0), bank('CCC', [70] * 4, 91.0))['sel'][4]['self']['cir']
+    assert cir['med'] == pytest.approx(52.5) and cir['trend'] == 'eq', 'usual of four years, 2025 among them once; 55 against 60, 50 and 40'
+
+
+def test_twelve_months_are_still_compared_with_twelve_months_alone():
+    group = lambda: (bank('BBB', [45] * 4, 90.0), bank('CCC', [70] * 4, 91.0), bank('DDD', [30] * 4, 92.0), bank('AAA', [60, 50, 40, 55]))
+    entry = banks(*group())['sel'][4]
+    row = entry['pools']['all']['rows']['cir']
+    assert 'of' not in entry and (row['mv'], row['pmed']) == (90.0, 91.0) and 'of' not in row, 'AAA, of 2025, is not among them'
+    assert all('of' not in p for p in (*entry['pools']['all']['quad'], *entry['overview']))
+    table = banks(*reversed(group()))['years'][4]['at']
+    assert table['BBB']['cir'] is None and table['BBB']['marks']['cir'] == {'value': 90.0, 'status': 'other_period'}, 'the table of «Аналоги» keeps the period each bank stands on'
+
+
+def test_an_enterprise_on_an_older_year_is_compared_on_that_year_and_not_on_an_empty_one():
+    """Bekobodsement: its profit is of 2024, there is no annual report of 2025, and that column was the one compared."""
+    me = issuer('AAA', 12.0, kind='last_year', end='2024-12-31')
+    for line in ('F2010', 'F2270', 'F2030', 'F2100'):
+        me.d[line] = [me.d[line][0], None, me.d[line][2]]
+    v = view(me, issuer('BBB', 8.0), issuer('CCC', 10.0))
+    entry = v['sel'][2]
+    rows = entry['pools']['all']['rows']
+    assert (entry['year'], entry['of']) == (1, 0)
+    assert (rows['nm']['mv'], rows['nm']['pmed'], rows['nm']['of']) == (10.0, 10.0, 0)
+    assert rows['de']['mv'] == 1.0 and 'of' not in rows['de'], 'the balance of 2025 is there'
+    assert entry['pools']['all']['chord']['members'] == ['AAA', 'BBB', 'CCC']
+    entry['pools']['all']['rows']['pfx'] = {'mv': 10.0, 'pmed': 8.0, 'of': 0}
+    rates = [{'flow': 2, 'stock': 1}, {'flow': 4, 'stock': 1}, {'flow': 5, 'stock': 1}]
+    assert c.convert_compare(v, rates)['sel'][2]['pools']['all']['rows']['pfx'] == {'mv': 5.0, 'pmed': 4.0, 'of': 0}, 'at the rate of its own year'
+
+
+def test_the_round_matrix_by_years_sets_no_year_against_itself():
+    metrics = (('cir', -1), ('nis', 1), ('roe', 1), ('roa', 1), ('er', 1), ('liq', 1))
+    own, other = bank('AAA', [60, 50, 40, 55]), bank('BBB', [45] * 4, 90.0)
+    assert c.chord_years(own, 4, metrics)['members'] == [0, 1, 2, 3], 'the profit of 2025 stands in the last column too: 2025 speaks for both'
+    assert c.chord_years(other, 4, metrics)['members'] == [0, 1, 2, 3, 4], 'twelve months are a period of their own'

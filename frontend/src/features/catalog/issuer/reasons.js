@@ -34,6 +34,8 @@ const monthsBefore = co => t('{m} мес. {y}', { m: co.grid.months, y: co.twelv
 export const growthSpan = (co, k, i) => isPartGrowth(co, k, i) ? t('{a} к {b}', { a: co.grid.short[i], b: monthsBefore(co) }) : null;
 /** In a comparison with other companies growth of revenue is of whole years only: beside twelve months, the year it is for (issuer_compare.WHOLE_YEAR). */
 export const wholeYear = (co, k, i) => co.kind !== 'bank' && isTwelve(co, i) && i > 0 && k === 'rg' ? co.grid.short[i - 1] : null;
+/** «за 2025 год»: the full year a figure is compared on, where the period has no twelve months. */
+export const inYear = (grid, of) => t('за {y} год', { y: grid.short[of] });
 /** The full year an old record stands on: the page may open on that column itself (QZSM 2023), and the figure there is the same one. */
 const isBaseYear = (co, i) => !!co.twelve?.base && co.twelve.base.kind !== 'ttm' && co.grid.keys[i] === String(co.twelve.base.year);
 const isOldYear = (co, i) => !!co.twelve?.old && isBaseYear(co, i);

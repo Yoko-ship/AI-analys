@@ -9,6 +9,7 @@ const STAMP = '28.12.2026, 16:04';
 const LINKS = [
   ['Акции', '/market', '.market-table'], ['Облигации', '/market?type=bond', '.bondsec'],
   ['Каталог', '/catalog', '.view-catalog'], ['Сравнение компаний', '/compare', '[data-testid="company-comparison"]'],
+  ['Бэктест', '/backtest', '[data-testid="bt-page"]'],
   ['Новости', '/news', '.newsdesk'], ['Календарь событий', '/news?tab=calendar', '.newsdesk'],
   ['Курсы валют в банках', '/currency', '.view-bankfx'], ['Обратная связь', '/feedback', '.feedback-page'],
 ];
@@ -80,14 +81,14 @@ test('the admin panel keeps its page as it was', async ({page}) => {
   await expect(page.locator('.app-footer .disclaimer-note')).toHaveCount(1);
 });
 
-test('the eight links open their sections and are ordinary links', async ({page, context}) => {
+test('every link opens its section and is an ordinary link', async ({page, context}) => {
   test.setTimeout(60_000);
   const errors = await open(page, '/feedback');
   for (const [name, href, content] of [...LINKS.slice(1), LINKS[0]]) {
     await expect(link(page, name)).toHaveAttribute('href', href);
     await link(page, name).click();
-    // The comparison adds its own settings to its address once it has opened.
-    await expect.poll(async () => (await address(page)).replace(/^(\/compare)\?.*/, '$1'), name).toBe(href);
+    // The comparison and the backtest add their own settings to their address once they have opened.
+    await expect.poll(async () => (await address(page)).replace(/^(\/compare|\/backtest)\?.*/, '$1'), name).toBe(href);
     await expect(page.locator(content).first(), name).toBeVisible();
     await expect.poll(() => page.evaluate(() => scrollY), name).toBe(0);
   }
@@ -136,6 +137,7 @@ test('the old bonds link, a bond page and the Uzbek address lead to the bonds', 
   await expect(bonds).toHaveCount(2);
   expect(await address(page)).toBe('/uz/market?type=bond');
   await expect(link(page, 'Obligatsiyalar')).toHaveAttribute('href', '/uz/market?type=bond');
+  await expect(link(page, 'Bektest')).toHaveAttribute('href', '/uz/backtest');
   await expect(footer(page)).toContainText('Toshkent');
   expect(await footer(page).innerText()).not.toMatch(/[а-яё]/i);
 });

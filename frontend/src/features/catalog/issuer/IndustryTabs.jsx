@@ -145,8 +145,8 @@ export function FlowSwitch({ ctx }) {
 }
 
 /** A period without the total «Мост» and «Поток» start from: the line that is withheld and why, instead of a chart that does not add up. */
-export function WithheldCard({ ctx, title, sub, i }) {
-  return <div className="card box" data-testid="pl-withheld"><div className="hrow"><div><h3>{title}</h3><p className="sub">{sub}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
+export function WithheldCard({ ctx, title, sub, i, children }) {
+  return <div className="card box" data-testid="pl-withheld"><div className="hrow"><div><h3>{title}</h3><p className="sub">{sub}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>{children}
     <div className="placeholder" role="status">{withheldText(ctx.co, i, ctx.unit, ctx.UC).map((line, k) => <p key={k}><b>{line}</b></p>)}<p>{withheldNote(ctx.co, i)}</p></div></div>;
 }
 
@@ -156,10 +156,10 @@ const flowWhy = flow => flow.error === 'missing' ? (flow.refuted ? t('Поток
   : t('Поток не строится: в отчёте нет суммы {lines}.', { lines: quoted(flow.lines.map(l => t(l))) }))
   : flow.error === 'loss' ? t('В этом периоде есть убыток на одном из шагов — поток не строится.') : t('В этом периоде разовые доходы больше итоговой прибыли — поток читается плохо.');
 
-/** «Поток» card of the server's flow, or the reason it cannot be drawn and a way to «Мост». */
-export function FlowCard({ ctx, title, sub, flow }) {
+/** «Поток» card of the server's flow, or the reason it cannot be drawn and a way to «Мост»; `children` stand in place of the drawing. */
+export function FlowCard({ ctx, title, sub, flow, children }) {
   const head = <div className="hrow"><div><h3>{title}</h3><p className="sub">{sub}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>;
-  if (flow.error) return <div className="card box">{head}<p className="placeholder">{flowWhy(flow)} <button type="button" className="btn" onClick={() => ctx.setUi({ plv: 'bridge' })}>{t('Посмотреть «Мост»')}</button></p></div>;
+  if (flow.error) return <div className="card box">{head}{children}<p className="placeholder">{flowWhy(flow)} <button type="button" className="btn" onClick={() => ctx.setUi({ plv: 'bridge' })}>{t('Посмотреть «Мост»')}</button></p></div>;
   const rest = flow.steps.some(x => [...x.ins, ...x.outs].some(y => y.rest));
   return <div className="card box">{head}<Sankey flow={flow} fmt={ctx.f} />
     <p className="smallnote">{flow.src?.length ? t('Ширина потока пропорциональна сумме. Зелёным — то, что остаётся и приходит, красным — расходы. Проценты — доля от узла «{first}».', { first: t(flow.chain[0].l) }) : t('Ширина потока пропорциональна сумме. Зелёным — то, что остаётся и приходит, красным — расходы. Процент у узла — доля от первой суммы ({first}).', { first: t(flow.chain[0].l).toLowerCase() })}{rest ? ' ' + t('Серым — разница, которую строки отчёта не объясняют.') : ''}</p></div>;

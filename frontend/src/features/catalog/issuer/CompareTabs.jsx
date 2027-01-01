@@ -5,9 +5,9 @@ import { ExcelButton, EmptyCard, PastMarket, PeersPending, Seg, Sign } from './c
 import { PeerCell } from './BankTabs.jsx';
 import { COEF, HOW, OVER_YEARS, PRICES, TYPE, YEAR_HOW, awaited, coefCell, coefPeriod, coefText, coefUnit, groupOf, isPast, isToday, noUsual, ofOneType, peerViews, ratioGroups, todayAt, yearCell } from './coefficients.js';
 import { t, tn } from './i18n.js';
-import { cellPeriod, cellYear, columnHead, growthSpan, isFallback, isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';
+import { cellPeriod, cellYear, columnHead, growthSpan, inYear, isFallback, isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';
 import { peerSheet } from './sheets.js';
-import { MONEY_KEYS, RVSETS, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, perShare, share, whole } from './model.js';
+import { BSM, MONEY_KEYS, RVSETS, SM, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, perShare, share, whole } from './model.js';
 
 const kindCfg = (bank, coef) => ({ MX: ratioGroups(bank ? 'bank' : 'industry', coef), sizeWord: bank ? 'активам' : 'выручке' });
 /** One of the page's indicators or a coefficient of the company's type, at period i. */
@@ -75,19 +75,21 @@ export function RatioTab({ ctx }) {
   const checked = all.filter(([k]) => ys.some(i => co.hist[i]?.[k] != null || peers.coef?.own?.[i]?.v[k] != null)).length;
   const dirOf = k => all.find(m => m[0] === k)?.[3];
   const me0 = peers.at[co.ticker] || {}, today = peers.today || {};
-  const swList = (list, none) => list.length ? list.map(x => <p key={x.k}><b>{t(rowName(x.k))}</b> — {t('{w}, чем у {n} {who}', { w: t(WORD[x.word]), n: share(x.n), who: t(who) })}</p>) : <p>{group.enough ? t(none) : noUsual(group)}</p>;
-  const ofYear = k => { const y = wholeYear(co, k, peers.year); return y && <small> {t('за {y}', { y })}</small>; };
+  const swList = (list, none) => list.length ? list.map(x => <p key={x.k}><b>{t(rowName(x.k))}</b>{x.of != null && <> {inYear(grid, x.of)}</>} — {t('{w}, чем у {n} {who}', { w: t(WORD[x.word]), n: share(x.n), who: t(who) })}</p>) : <p>{group.enough ? t(none) : noUsual(group)}</p>;
+  const ofYear = k => { const { of } = pool.rows[k], y = wholeYear(co, k, peers.year); return of != null ? <small> {inYear(grid, of)}</small> : y && <small> {t('за {y}', { y })}</small>; };
+  /** The column a figure is compared on. */
+  const atOf = (k, market) => market ? todayAt(ctx) : pool.rows[k].of ?? peers.year;
   // P/E, P/B and the dividend yield say how they are struck on a tap, as the coefficients do.
   const marketSign = (k, u, l, c, more) => <Sign className="cellb" text={c.why || t(HOW[k])} label={`${t(l)}: ${c.words || c.text}`} onTap={() => setPick({ t: co.ticker, k, i: todayAt(ctx), name: l, u })}>{c.words || c.text}{c.notes.map(x => <small key={x} className="mk">{x}</small>)}{more}</Sign>;
   // A marked figure is compared with nobody: its words stand where the comparison would, the group's median stays.
   const noRank = (k, u, l, pr, market) => {
-    const own = me0;
+    const own = pr.of != null ? peers.base : me0;
     if (COEF[k]) {
-      const at = market ? todayAt(ctx) : peers.year, c = coefCell(ctx, k, at), text = c.words || `${c.text}${coefUnit(k, c.value, ctx)}`;
+      const at = atOf(k, market), c = coefCell(ctx, k, at), text = c.words || `${c.text}${coefUnit(k, c.value, ctx)}`;
       if (c.value == null && market && peers.prices) return t(PRICES[peers.prices]);
       if (c.value == null && !c.words) return <small>{c.why || t('нет данных')}</small>;
       // An amount or a figure per share is the company's own: there is nobody to set it against.
-      return <Sign className="cellb" text={c.why || t(COEF[k][3])} label={`${t(COEF[k][0])}: ${text}`} onTap={() => setPick({ t: co.ticker, k, i: at, name: COEF[k][0], u })}>{text}{c.notes.map(x => <small key={x} className={OVER_YEARS.has(k) ? undefined : 'mk'}>{x}</small>)}{c.value != null && c.place && <small>{c.place}</small>}{c.value != null && !c.notes.length && pr.pmed == null && dirOf(k) !== 0 && <small>{noUsual(group)}</small>}</Sign>;
+      return <Sign className="cellb" text={c.why || t(COEF[k][3])} label={`${t(COEF[k][0])}: ${text}`} onTap={() => setPick({ t: co.ticker, k, i: at, name: COEF[k][0], u })}>{text}{c.notes.map(x => <small key={x} className={OVER_YEARS.has(k) ? undefined : 'mk'}>{x}</small>)}{c.value != null && c.place && <small>{c.place}</small>}{c.value != null && !market && pr.of != null && ofYear(k)}{c.value != null && !c.notes.length && pr.pmed == null && dirOf(k) !== 0 && <small>{noUsual(group)}</small>}</Sign>;
     }
     if (market) {
       const c = marketCell(ctx, k);
@@ -97,14 +99,14 @@ export function RatioTab({ ctx }) {
     if (own.marks?.[k]) { const c = peerCell(own, k, v => `${fmtRatio(v, u, k)}${after(u)}`); return <span title={c.title}>{c.words || c.text}{c.note && <small className="mk">{c.note}</small>}{c.text === '—' && !c.words && <small>{c.title}</small>}</span>; }
     if (pr.mv != null) return <>{fmtRatio(pr.mv, u, k)}{after(u)}{ofYear(k)} <small>{noUsual(group)}</small></>;
     // Growth is compared by whole years: the months' own figure stands in the row, not here.
-    const own1 = metricCell(co, k, wholeYear(co, k, peers.year) ? peers.year - 1 : peers.year, u);
+    const own1 = metricCell(co, k, pr.of ?? (wholeYear(co, k, peers.year) ? peers.year - 1 : peers.year), u);
     if (own1.value != null) return <>{own1.text}{after(u)}{ofYear(k)} <small>{noUsual(group)}</small></>;
     return <small>{own1.why || t('нет данных')}</small>;
   };
   return <div className="tabc">
     <div className="sw"><div className="card" style={{ '--sc': 'var(--success)' }}><h4>{bank ? t('Сильнее других банков') : t('Сильнее отрасли')}</h4>{swList(pool.good, 'Явных преимуществ нет')}</div>
       <div className="card" style={{ '--sc': 'var(--danger)' }}><h4>{bank ? t('Слабее других банков') : t('Слабее отрасли')}</h4>{swList(pool.bad, 'Явных отставаний нет')}</div></div>
-    <Quad ctx={ctx} points={pool.quad} poolName={poolName} />
+    <Quad ctx={ctx} points={pool.quad} rows={pool.rows} group={group} poolName={poolName} />
     <Chord ctx={ctx} chord={ctx.ui.ch === 'years' ? entry.chordYears : pool.chord} poolName={poolName} cfg={cfg} />
     <div className="card box"><div className="hrow"><div><h3>{t('Тепловая карта показателей')}</h3><p className="sub">{t('Слева компания по годам, справа её место среди {n} {w}: {p}', { n: size, w: bank ? tn(size, 'банка', 'банков', 'банков') : tn(size, 'аналога', 'аналогов', 'аналогов'), p: metricPeriod(co, peers.year) })}</p>
       {co.twelve && <p className="sub" data-testid="ratio-checked">{t('{n} {w} проверено', { n: checked, w: tn(checked, 'показатель', 'показателя', 'показателей') })}{spoiled.length > 0 && <> · <b className="bad">{t('{n} {w}, где отчёт не сходится', { n: spoiled.length, w: tn(spoiled.length, 'период', 'периода', 'периодов') })}</b></>} · <button type="button" className="lnk" onClick={() => ctx.openTab('DQ')}>{t('подробнее')}</button></p>}</div><span className="sp" />
@@ -127,7 +129,7 @@ export function RatioTab({ ctx }) {
                     : <div style={z == null ? undefined : { '--hb': `color-mix(in srgb,${c} ${whole(Math.abs(z) * 42)}%,transparent)` }}>{fmtRatio(v, u)}{year}</div>}</td>; })}
                 <td className="tr">{me.trend === 'up' ? <span style={{ color: 'var(--success)' }} title={t('лучше среднего за прошлые 3 года')}>▲</span> : me.trend === 'dn' ? <span style={{ color: 'var(--danger)' }} title={t('хуже среднего за прошлые 3 года')}>▼</span> : me.trend === 'eq' ? <span className="muted" title={t('примерно как обычно')}>●</span> : null}</td>
               <td className="md sep" title={pr.pmed == null ? t(pr.why === 'other_period' ? 'У других компаний группы этот показатель за другой период' : coef && dirOf(k) === 0 && k !== 'payout' ? COEF[k][3] : group.enough ? 'Показатель есть меньше чем у трёх компаний группы' : 'Сравнивать не с кем: нужны хотя бы три компании того же вида') : undefined}>{pr.pmed == null ? group.enough && !['eps', 'bvps'].includes(k) ? <small>{noUsual(group)}</small> : '—' : coef ? medianText(ctx, k, pr.pmed) : fmtRatio(pr.pmed, u, k)}</td>
-              {pr.pp ? <td className="pp" style={{ '--pc': pr.pp.gd >= 65 ? 'var(--success)' : pr.pp.gd <= 35 ? 'var(--danger)' : 'var(--text-secondary)' }}><div className="pt"><span>{coef ? <Sign className="cellb" text={t(COEF[k][3])} label={`${t(l)}: ${medianText(ctx, k, pr.mv)}`} onTap={() => setPick({ t: co.ticker, k, i: market ? todayAt(ctx) : peers.year, name: l, u })}>{coefWord(ctx, k, market ? todayAt(ctx) : peers.year) || medianText(ctx, k, pr.mv)}</Sign> : market ? marketSign(k, u, l, marketCell(ctx, k)) : <>{fmtRatio(pr.mv, u, k)}{after(u)}{ofYear(k)}</>}</span><b>{t('{w}, чем у {n}', { w: t(WORD[pr.pp.word]), n: share(pr.pp.n) })}</b></div><div className="pb"><u /><i style={{ left: `${Math.max(3, Math.min(97, pr.pp.gd))}%` }} /></div></td>
+              {pr.pp ? <td className="pp" style={{ '--pc': pr.pp.gd >= 65 ? 'var(--success)' : pr.pp.gd <= 35 ? 'var(--danger)' : 'var(--text-secondary)' }}><div className="pt"><span>{coef ? <Sign className="cellb" text={t(COEF[k][3])} label={`${t(l)}: ${medianText(ctx, k, pr.mv)}`} onTap={() => setPick({ t: co.ticker, k, i: atOf(k, market), name: l, u })}>{coefWord(ctx, k, atOf(k, market)) || medianText(ctx, k, pr.mv)}{ofYear(k)}</Sign> : market ? marketSign(k, u, l, marketCell(ctx, k)) : <>{fmtRatio(pr.mv, u, k)}{after(u)}{ofYear(k)}</>}</span><b>{t('{w}, чем у {n}', { w: t(WORD[pr.pp.word]), n: share(pr.pp.n) })}</b></div><div className="pb"><u /><i style={{ left: `${Math.max(3, Math.min(97, pr.pp.gd))}%` }} /></div></td>
                 : <td className="pp muted">{noRank(k, u, l, pr, market)}</td>}
             </tr>; })}</React.Fragment>)}</tbody></table></div>
       <div className="mxleg"><span><i style={{ background: 'linear-gradient(90deg,color-mix(in srgb,var(--danger) 42%,transparent),transparent,color-mix(in srgb,var(--success) 42%,transparent))' }} />{t('по годам: хуже / лучше обычного для самой компании')}</span><span>{t('▲▼ последнее значение против среднего за 3 года')}</span><span>{t('«Оценка рынком» и «На акцию»: прошлые годы — по цене и числу акций на конец года, последний столбец — по сегодняшним')}</span>{twelve ? <span>{columnHead(co, grid.ytd)}: {isFallback(co, grid.ytd) && !co.twelve.base ? t('балансовые показатели — на эту дату; маржу, доходность и оборачиваемость посчитать не по чему: нет цифр свежего годового отчёта') : isFallback(co, grid.ytd) ? t('балансовые показатели — на эту дату, маржа, доходность и оборачиваемость — {p}: за 12 месяцев их не посчитать', { p: metricPeriod(co, grid.ytd) }) : t('маржа, доходность и оборачиваемость — за последние 12 месяцев, рост и балансовые показатели — за {p}', { p: grid.short[grid.ytd] })}</span> : grid.ytd >= 0 && <span>{axisLabel(grid, grid.ytd)}: {bank ? t('доходности, стоимость риска, ROE и ROA пересчитаны на год; рост кредитов и депозитов — с начала года, с целыми годами не сравнивается') : t('ROE, ROA и оборачиваемость пересчитаны на год')}</span>}</div>
@@ -149,16 +151,39 @@ function CoefCell({ ctx, k, i, name, u, first, heat, on, open }) {
       <Sign className="cellb" text={words} label={`${t(name)}, ${p}: ${shown}${c.value == null || c.words ? '' : unit}. ${c.why || ''}`} aria-pressed={on} onTap={open}>{shown}{c.notes.map(x => <small key={x} className={OVER_YEARS.has(k) ? 'yr' : 'mk'}>{x}</small>)}</Sign></div></td>;
 }
 
+/** Growth since January: part of a year, never set against whole ones (server: issuer_compare.PART_YEAR). */
+const SINCE_JANUARY = new Set(['lg', 'dg']);
+
+/** A sentence after a colon; an abbreviation keeps its capitals. */
+const lowered = s => /^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
+
+/** The ratios the matrix has no point for, by why: [[reason, names]]. */
+function missingPoints(ctx, points, rows, group) {
+  const { peers, grid } = ctx, bank = ctx.kind === 'bank', there = new Set(points.map(p => p.k)), hidden = new Set(peers.coef?.hidden || []), own = new Set((peers.coef?.keys || []).map(([k]) => k)), out = new Map();
+  for (const [k] of bank ? BSM : SM) {
+    if (there.has(k) || hidden.has(k) || (COEF[k] && !own.has(k))) continue;
+    const r = rows[k] || {}, whyAt = i => cellOf(ctx, k, i, unitOf(bank, k)).why;
+    const why = !group.enough ? t('сравнивать не с кем, нужны хотя бы три компании того же вида')
+      : r.mv == null ? (r.of != null && whyAt(r.of)) || whyAt(peers.year) || t('нет данных')
+      : !r.pp ? t('Показатель есть меньше чем у трёх компаний группы')
+      : SINCE_JANUARY.has(k) && peers.year === grid.ytd ? t('с начала года, с целыми годами не сравнивается')
+      : t('нет хотя бы двух прошлых лет с этим показателем, чтобы сравнить компанию с самой собой');
+    out.set(why, [...(out.get(why) || []), t(nameOf(bank, k))]);
+  }
+  return [...out];
+}
+
 const tipOf = p => t('{l}: {v} · лучше, чем в {s} прошлых лет · лучше, чем у {q} аналогов', { l: p.l, v: nf(p.lv, 2), s: share(p.self), q: share(p.peer) });
 
-function Quad({ ctx, points, poolName }) {
+function Quad({ ctx, points, rows, group, poolName }) {
   const [ref, cw] = useWidth(640);
-  const bank = ctx.kind === 'bank';
+  const bank = ctx.kind === 'bank', { grid, co, peers } = ctx, off = missingPoints(ctx, points, rows, group);
+  const ofOther = points.find(p => p.of != null)?.of, latest = peers.year === grid.ytd ? columnHead(co, peers.year) : t('за {y} год', { y: grid.short[peers.year] });
   const S = points.map(p => ({ ...p, l: t(nameOf(bank, p.k)) }));
   const W = Math.min(640, cw), H = W < 520 ? 380 : 440, P = W < 520 ? 22 : 40, PT = 30, PB = 62, cl = v => Math.max(3, Math.min(97, v));
   const X = v => P + cl(v) / 100 * (W - 2 * P), Y = v => H - PB - cl(v) / 100 * (H - PT - PB);
   const raw = S.map(s => ({ ...s, x: X(s.self), y: Y(s.peer) })), pts = [];
-  raw.forEach(p => { const q = pts.find(o => Math.abs(o.x - p.x) < 9 && Math.abs(o.y - p.y) < 9); if (q) { q.l += ', ' + p.l; q.tip += '\n' + tipOf(p); } else pts.push({ ...p, tip: tipOf(p) }); });
+  raw.forEach(p => { const q = pts.find(o => Math.abs(o.x - p.x) < 9 && Math.abs(o.y - p.y) < 9); if (q) { q.l += ', ' + p.l; if (q.of !== p.of) q.of = null; q.tip += '\n' + tipOf(p); } else pts.push({ ...p, tip: tipOf(p) }); });
   const NAR = W < 520;
   if (NAR) pts.forEach(p => { const parts = p.l.split(', '); if (parts.length > 1) p.l = parts[0] + ' +' + (parts.length - 1); });
   pts.sort((a, b) => a.y - b.y);
@@ -172,7 +197,7 @@ function Quad({ ctx, points, poolName }) {
     : [[t('Слабее отрасли, но выправляется ↘'), W - P, H - PB + 18, 'end', '#a39ae6'], [t('Сильная сторона ↗'), W - P, PT - 10, 'end', 'var(--success)'], [t('↖ Лучше отрасли, но хуже, чем раньше'), P, PT - 10, 'start', '#d6a35e'], [t('↙ Слабое место'), P, H - PB + 18, 'start', 'var(--danger)']];
   const col = p => p.peer >= 50 && p.self >= 50 ? 'var(--success)' : p.peer < 50 && p.self < 50 ? 'var(--danger)' : p.peer >= 50 ? '#d6a35e' : '#a39ae6';
   const groups = [['Сильные стороны', p => p.peer >= 50 && p.self >= 50, 'var(--success)'], ['Лучше отрасли, но слабеет', p => p.peer >= 50 && p.self < 50, '#d6a35e'], ['Отстаёт, но выправляется', p => p.peer < 50 && p.self >= 50, '#a39ae6'], ['Слабые места', p => p.peer < 50 && p.self < 50, 'var(--danger)']];
-  return <div className="card box" ref={ref}><div className="hrow"><div><h3>{t('Матрица: к себе × к отрасли')}</h3><p className="sub">{t('Каждая точка — один показатель. Чем правее, тем он лучше, чем обычно бывал у компании. Чем выше, тем он лучше, чем у {who}', { who: t(poolName) })}</p></div></div>
+  return <div className="card box" ref={ref} data-testid="quad-card"><div className="hrow"><div><h3>{t('Матрица: к себе × к отрасли')}</h3><p className="sub">{t('Каждая точка — один показатель. Чем правее, тем он лучше, чем обычно бывал у компании. Чем выше, тем он лучше, чем у {who}', { who: t(poolName) })}</p></div></div>
     {!pts.length ? <p className="placeholder">{t('Для матрицы нужно хотя бы три года отчётности и две компании для сравнения.')}</p> : <div className="qwrap">
       <svg className="quad" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('Матрица показателей: {a} сильных сторон, {b} слабых мест', { a: raw.filter(groups[0][1]).length, b: raw.filter(groups[3][1]).length })}>
         <rect x={X(50)} y={PT} width={W - P - X(50)} height={Y(50) - PT} fill="color-mix(in srgb,var(--success) 7%,transparent)" />
@@ -182,12 +207,14 @@ function Quad({ ctx, points, poolName }) {
         {Q.map(([q, x, y, a, c]) => <text key={q} x={x} y={y} textAnchor={a} style={{ font: '600 12px Inter,sans-serif', fill: c, opacity: .85 }}>{q}</text>)}
         <text x={W / 2} y={H - 10} textAnchor="middle" className="ax">{t('← хуже своей истории · лучше своей истории →')}</text>
         <text transform={`translate(14 ${(PT + H - PB) / 2}) rotate(-90)`} textAnchor="middle" className="ax">{t('← хуже отрасли · лучше отрасли →')}</text>
-        {pts.map(p => <g key={p.l} className="qp"><title>{p.tip}</title><circle cx={p.x} cy={p.y} r="6" fill={col(p)} stroke="var(--panel)" strokeWidth="2" />
+        {pts.map(p => <g key={p.l} className="qp" data-of={p.of != null ? grid.short[p.of] : undefined}><title>{p.of != null ? `${p.tip} · ${inYear(grid, p.of)}` : p.tip}</title><circle cx={p.x} cy={p.y} r={p.of != null ? 5 : 6} fill={p.of != null ? 'var(--panel)' : col(p)} stroke={p.of != null ? col(p) : 'var(--panel)'} strokeWidth={p.of != null ? 3 : 2} />
           {Math.abs(p.ly - p.y) > 1 && <line x1={p.x} y1={p.y} x2={p.x + p.side * 9} y2={p.ly - 3} stroke="var(--border-hover)" />}
           <text x={p.x + p.side * 10} y={p.ly + 4} textAnchor={p.side > 0 ? 'start' : 'end'} style={{ font: '600 12px Inter,sans-serif', fill: 'var(--text)' }}>{p.l}</text></g>)}
       </svg>
-      <div className="qsum">{groups.map(([n, f, c]) => <div key={n} style={{ '--qc': c }}><b>{t(n)} · {raw.filter(f).length}</b><span>{raw.filter(f).map(p => p.l).join(', ') || '—'}</span></div>)}</div></div>}
-    <p className="smallnote" style={{ marginTop: 8 }}>{t('«К себе»: последнее значение ({a}) сравнивается с прошлыми годами компании. «К отрасли»: сравнение по отчётности за {b}.', { a: isFallback(ctx.co, pts[0]?.last) ? columnHead(ctx.co, pts[0].last) : metricPeriod(ctx.co, pts[0] ? pts[0].last : ctx.sel), b: metricPeriod(ctx.co, ctx.peers.year) })}</p></div>;
+      <div className="qsum">{groups.map(([n, f, c]) => <div key={n} style={{ '--qc': c }}><b>{t(n)} · {raw.filter(f).length}</b><span>{raw.filter(f).map(p => p.of != null ? `${p.l} (${grid.short[p.of]})` : p.l).join(', ') || '—'}</span></div>)}</div></div>}
+    {off.length > 0 && <div className="qoff" data-testid="quad-off"><b>{t('Нет в матрице: {n}', { n: off.reduce((n, [, names]) => n + names.length, 0) })}</b><ul>{off.map(([why, names]) => <li key={why}><b>{names.join(', ')}</b>: {lowered(why)}</li>)}</ul></div>}
+    {peers.entry.of != null ? points.length > 0 && <p className="smallnote" style={{ marginTop: 8 }} data-testid="quad-note">{[ofOther != null && t('Точки-кольца — за {y} год: и у компании, и у тех, с кем её сравнивают, потому что за 12 месяцев их не посчитать.', { y: grid.short[ofOther] }), points.some(p => p.of == null) && t('Остальные точки — {d}.', { d: latest })].filter(Boolean).join(' ')}</p>
+      : <p className="smallnote" style={{ marginTop: 8 }}>{t('«К себе»: последнее значение ({a}) сравнивается с прошлыми годами компании. «К отрасли»: сравнение по отчётности за {b}.', { a: isFallback(ctx.co, pts[0]?.last) ? columnHead(ctx.co, pts[0].last) : metricPeriod(ctx.co, pts[0] ? pts[0].last : ctx.sel), b: metricPeriod(ctx.co, ctx.peers.year) })}</p>}</div>;
 }
 
 function Chord({ ctx, chord, poolName, cfg }) {
@@ -199,7 +226,9 @@ function Chord({ ctx, chord, poolName, cfg }) {
     ? t('{name} против {n} ближайших по {size} {who}', { name: ctx.name, n: Math.max(0, N - 1), size: t(cfg.sizeWord), who: t(bank ? 'банков' : poolName === 'аналогов отрасли' ? 'компаний отрасли' : poolName === 'всех предприятий' ? 'предприятий' : poolName) })
     : t('{p} против прошлых лет компании', { p: N ? lab(s) : '' })} · {t('счёт по {n} показателям', { n: metrics })}</p></div><span className="sp" />
     <Seg label={t('Режим')} value={mode} onChange={ch => ctx.setUi({ ch, chSel: null })} options={[['peers', t('С аналогами')], ['years', t('По годам')]]} /></div>;
-  if (N < 2 || s < 0) return <div className="card box">{head}<p className="placeholder">{t('Сравнивать не с кем:')} {chord.reason === 'years' ? t('нужно хотя бы два года с полной отчётностью') : chord.reason === 'no_peers' ? t('нет аналогов с полной отчётностью за {p}', { p: metricPeriod(ctx.co, peers.year) }) : t(isTwelve(ctx.co, peers.year) ? 'у компании не хватает отчётности за {p}' : 'у компании нет полной годовой отчётности за {p}', { p: metricPeriod(ctx.co, peers.year) })}.</p></div>;
+  // «за {p}» takes the year alone: the period of a company without twelve months reads «за 2025 год» by itself.
+  const during = isFallback(ctx.co, peers.year) && ctx.co.twelve.base ? String(ctx.co.twelve.base.year) : metricPeriod(ctx.co, peers.year);
+  if (N < 2 || s < 0) return <div className="card box">{head}<p className="placeholder">{t('Сравнивать не с кем:')} {chord.reason === 'years' ? t('нужно хотя бы два года с полной отчётностью') : chord.reason === 'no_peers' ? t('нет аналогов с полной отчётностью за {p}', { p: during }) : t(isTwelve(ctx.co, peers.year) ? 'у компании не хватает отчётности за {p}' : 'у компании нет полной годовой отчётности за {p}', { p: during })}.</p></div>;
   if (!chord.matched) return <div className="card box">{head}<p className="placeholder">{t('Сравнивать не по чему: ни один показатель нельзя сопоставить.')}</p></div>;
   const R = chord.rivals, W = chord.wins;
   const chSel = ctx.ui.chSel != null && R.find(r => r.b === ctx.ui.chSel) ? ctx.ui.chSel : R[0]?.b ?? null;
@@ -224,7 +253,7 @@ function Chord({ ctx, chord, poolName, cfg }) {
           <text x={lx.toFixed(1)} y={(ly + 4).toFixed(1)} textAnchor={Math.cos(mid) > 0.15 ? 'start' : Math.cos(mid) < -0.15 ? 'end' : 'middle'} style={{ font: `${me || sel ? 700 : 500} 11px Inter,sans-serif`, fill: me || sel ? 'var(--text)' : 'var(--text-secondary)' }}>{short(lab(g.a))}</text></g>; })}
     </svg>
       <div className="mleg" style={{ justifyContent: 'center' }}><span><i style={{ width: 14, height: 10, borderRadius: 3, background: 'var(--success)' }} />{byPeers ? t('компания лучше') : t('этот период лучше')}</span><span><i style={{ width: 14, height: 10, borderRadius: 3, background: 'var(--danger)' }} />{byPeers ? t('соперник лучше') : t('тот год лучше')}</span><span><i style={{ width: 14, height: 10, borderRadius: 3, background: '#9aa3b5' }} />{t('ничья')}</span></div>
-      <p className="smallnote" style={{ textAlign: 'center', marginTop: 6 }}>{t('Чем шире лента у дуги, тем больше показателей, в которых эта сторона лучше.')}</p></div>
+      <p className="smallnote" style={{ textAlign: 'center', marginTop: 6 }}>{t('Чем шире лента у дуги, тем больше показателей, в которых эта сторона лучше.')}{byPeers && peers.entry.of != null && ` ${t('Показатели прибыли здесь у всех за {y} год.', { y: grid.short[peers.entry.of] })}`}</p></div>
       <div className="chs"><p className="smallnote" style={{ margin: '0 0 8px' }}>{byPeers ? t('Нажмите на соперника, чтобы увидеть, в чём компания лучше и в чём хуже') : t('Нажмите на год, чтобы увидеть, в чём {p} лучше и в чём хуже', { p: lab(s) })}</p>
         <div className="chr chr-h"><span>{byPeers ? t('Соперник') : t('Год')}</span><em>{short(lab(s))}</em>{chSel != null && <em>{short(lab(chSel))}</em>}</div>
         {R.map(r => { const sc = (w, l) => <em className={w > l ? 'up' : w < l ? 'dn' : ''}>{w} : {l}</em>;

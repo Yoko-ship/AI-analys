@@ -1355,4 +1355,11 @@ export const DICT = {
   "Стоимость всех акций по сегодняшней цене ÷ чистая прибыль за 12 месяцев": ["Barcha aksiyalarning bugungi narxdagi qiymati ÷ 12 oylik sof foyda", "Value of all shares at today's price ÷ net profit for 12 months"],
   "Стоимость всех акций по сегодняшней цене ÷ собственный капитал на дату отчёта": ["Barcha aksiyalarning bugungi narxdagi qiymati ÷ hisobot sanasidagi o'z kapitali", "Value of all shares at today's price ÷ equity at the report date"],
   "Последний дивиденд на одну акцию, о котором решили за год ÷ сегодняшняя цена акции": ["Bir yil ichida qaror qilingan oxirgi dividend (bir aksiyaga) ÷ aksiyaning bugungi narxi", "Latest dividend per share decided within a year ÷ today's share price"],
+  "за {y} год": ["{y}-yil uchun", "for {y}"],
+  "сравнивать не с кем, нужны хотя бы три компании того же вида": ["solishtirish uchun hech kim yo'q, shu turdagi kamida uchta kompaniya kerak", "nobody to compare with, at least three companies of the same type are needed"],
+  "нет хотя бы двух прошлых лет с этим показателем, чтобы сравнить компанию с самой собой": ["kompaniyani o'zi bilan solishtirish uchun bu ko'rsatkich bor kamida ikkita o'tgan yil yo'q", "fewer than two past years have this figure, so the company cannot be compared with itself"],
+  "Нет в матрице: {n}": ["Matritsada yo'q: {n}", "Not in the matrix: {n}"],
+  "Точки-кольца — за {y} год: и у компании, и у тех, с кем её сравнивают, потому что за 12 месяцев их не посчитать.": ["Halqa nuqtalar — {y}-yil uchun, kompaniyada ham, u solishtirilayotganlarda ham, chunki ularni 12 oy uchun hisoblab bo'lmaydi.", "Ring points are for {y}, both for the company and for those it is compared with, because they cannot be calculated for 12 months."],
+  "Остальные точки — {d}.": ["Qolgan nuqtalar — {d}.", "The other points are {d}."],
+  "Показатели прибыли здесь у всех за {y} год.": ["Bu yerda foyda ko'rsatkichlari hammada {y}-yil uchun.", "Profit figures here are for {y} for everyone."],
 };

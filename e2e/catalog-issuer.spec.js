@@ -1679,6 +1679,7 @@ for(const [ticker,width,theme,language,cells] of [
 ])test(`the past years of «Оценка рынком» and «На акцию» have their own figures or a reason (${ticker}, ${language}, ${width}px)`,async({page},testInfo)=>{
   await setup(page,{ticker,func:'RAT',width,theme,language});
   const table=page.locator('table.mx');
+  await expect(table.locator('tbody td.c').first()).toBeVisible(); // its columns are counted once, so it has to be there
   await expect(table.locator('td[rowspan]')).toHaveCount(0);
   for(const [name,years] of Object.entries(cells)){
     const row=ratioRow(page,DICT[name]?tr(name,language):name).locator('td.c');
@@ -2008,3 +2009,86 @@ test(`a figure of a refused report stands with ⚠ and its reason, not as a dash
     await page.screenshot({path:testInfo.outputPath(`as-filed-${width}.png`),fullPage:true});
   }finally{payloads.compare.UZS.TSTA=answer;}
 });
+
+// Mikrokreditbank, December 2026: the matrix of 9 months of 2026 had five points, that of 2025 fourteen, and nothing said why.
+// Its reports make no twelve months, so its profit is of 2025 and is set against 2025 of the other banks (server: issuer_compare.on_year).
+const ofLastYear=(body)=>{
+  body.twelve.base={kind:'last_year',year:2025,end:'2025-12-31'};
+  for(const [k,m] of Object.entries(body.twelve.metrics))body.twelve.metrics[k]=body.hist[5][k]==null?{value:null,status:'no_data',marks:['no_data']}:{value:body.hist[5][k],status:'ok',marks:[],average:m.average};
+  body.twelve.metrics.cor={value:7.2,status:'one_off',marks:['one_off']};
+  return body;
+};
+const matrixOf=(points)=>{
+  const answer=structuredClone(payloads.compare.UZS.HMKB),entry=answer.sel['6'],year=answer.years['6'];
+  for(const t of ['BNKA','BNKB','BNKC'])year.at[t]={...year.at.SQBN};
+  year.same=year.all=['SQBN','BNKA','BNKB','BNKC'];entry.of=5;
+  const flow=new Set(['nim','spr','nis','cir','roe','roa','cor']),of=k=>flow.has(k)?{of:5}:{};
+  for(const pool of Object.values(entry.pools)){
+    for(const k of ['lg','dg','nim','iea','spr','nis','cir','roe','roa','res','ldr','er','liq'])pool.rows[k]={mv:12,pmed:10,pp:{gd:75,word:'better',n:75},...of(k)};
+    pool.rows.cor={pmed:2,of:5};pool.rows.spr={mv:4,of:5};
+    pool.quad=points.map((k,i)=>({k,self:12+i*9,peer:90-i*9,lv:12,last:6,...of(k)}));
+    pool.good=[{k:'nim',n:75,word:'better',of:5},{k:'er',n:75,word:'better'}];
+  }
+  return answer;
+};
+const withCompare=async(ticker,answer,run)=>{const whole=payloads.compare.UZS[ticker];payloads.compare.UZS[ticker]=answer;try{await run();}finally{payloads.compare.UZS[ticker]=whole;}};
+for(const [width,theme,language] of [[1440,'dark','ru'],[390,'light','ru'],[390,'dark','uz'],[1440,'light','en']])
+  test(`a matrix of two dates says which points are of the full year and why the rest are not there (${width}px, ${theme}, ${language})`,async({page},testInfo)=>{
+    await withCompare('HMKB',matrixOf(['nim','nis','cir','roe','iea','res','er']),async()=>{
+      await setup(page,{ticker:'HMKB',func:'RAT',width,theme,language,view:ofLastYear});
+      const issuer=page.getByTestId('issuer-page'),card=issuer.getByTestId('quad-card'),off=card.getByTestId('quad-off');
+      await expect(card.locator('.qp')).toHaveCount(7);
+      await expect(card.locator('.qp[data-of="2025"]')).toHaveCount(4);
+      await expect(off.locator('li').first()).toBeVisible();
+      if(language==='ru'){
+        await expect(card.getByTestId('quad-note')).toHaveText('Точки-кольца — за 2025 год: и у компании, и у тех, с кем её сравнивают, потому что за 12 месяцев их не посчитать. Остальные точки — на 30.09.2026.');
+        await expect(card.locator('.qsum')).toContainText('NIM (2025)');
+        await expect(off).toContainText('Нет в матрице: 7');
+        await expect(off.locator('li').filter({hasText:'Рост кредитов, Рост депозитов'})).toContainText('с начала года, с целыми годами не сравнивается');
+        await expect(off.locator('li').filter({hasText:'Спред'})).toHaveText('Спред: показатель есть меньше чем у трёх компаний группы');
+        await expect(off.locator('li').filter({hasText:'Стоимость риска'})).toContainText(/разов/i);
+        await expect(off.locator('li').filter({hasText:'ROA'})).toContainText('двух прошлых лет');
+        await expect(issuer.locator('.sw')).toContainText('NIM — чистая процентная маржа за 2025 год');
+        await expect(issuer.locator('.sw')).not.toContainText('Капитал к активам за 2025');
+        await expect(issuer).not.toContainText(/за за /);
+        const row=issuer.locator('table.mx tr').filter({hasText:'NIM — чистая процентная маржа'});
+        await expect(row.locator('td.pp')).toContainText('за 2025 год');
+        await expect(issuer.locator('table.mx tr').filter({hasText:'Капитал к активам'}).locator('td.pp')).not.toContainText('2025');
+      }else expect(await card.innerText(),'no Russian').not.toMatch(/[А-Яа-яЁё]/);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'nothing scrolls sideways').toBe(true);
+      await card.scrollIntoViewIfNeeded();
+      await card.screenshot({path:testInfo.outputPath(`matrix-${width}-${theme}-${language}.png`)});
+    });
+  });
+
+test('an empty matrix names every ratio it lacks, and a matrix of one date has no note of two',async({page})=>{
+  await withCompare('HMKB',matrixOf([]),async()=>{
+    await setup(page,{ticker:'HMKB',func:'RAT',view:ofLastYear});
+    const card=page.getByTestId('quad-card');
+    await expect(card.locator('.qp')).toHaveCount(0);
+    await expect(card.getByTestId('quad-off')).toContainText('Нет в матрице: 14');
+  });
+  await setup(page,{ticker:'AGMKP',func:'RAT'});
+  await expect(page.getByTestId('quad-card')).toBeVisible();
+  await expect(page.getByTestId('quad-note')).toHaveCount(0);
+  await expect(page.getByTestId('quad-card')).toContainText('«К себе»');
+});
+
+for(const [width,language] of [[1440,'ru'],[390,'uz'],[390,'en']])
+  test(`a bank shows its interest and its non-interest income together wherever the chart cannot be drawn (${width}px, ${language})`,async({page},testInfo)=>{
+    const w=ru=>language==='ru'?ru:DICT[ru][language==='uz'?0:1];
+    // MCBA 9 months of 2026: 4е refused (226 bn filed, 843 bn by its lines), interest income sound and not said.
+    await setup(page,{ticker:'HMKB',func:'PL',width,language,view:body=>{refuse(body,'NI',6,'LINE_CHECK_FAILED');body.lines.II[6]=4547866.557;body.asFiled.NI[6].v=226232.737;body.checked[6].NI=null;
+      body.pl[6]={bridge:null,flow:{error:'withheld'},withheld:[{code:'NI',form:'BANK_PL',line:'4е',filed:null,reason:'LINE_CHECK_FAILED'}]};return body;}});
+    const income=page.getByTestId('bank-income');
+    await expect(income.locator('div').filter({hasText:w('Процентные доходы')}).first()).toContainText(/4[\s\u00a0,]548/);
+    await expect(income.locator('div').filter({hasText:w('Непроцентные доходы')}).first()).toContainText('226');
+    await expect(income).toContainText(w('как в отчёте · не сходится'));
+    await expect(page.getByTestId('issuer-page').locator('.wr')).toHaveCount(0);
+    await page.getByTestId('pl-withheld').screenshot({path:testInfo.outputPath(`income-${width}-${language}.png`)});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    // A loss stops «Поток» too: the two incomes stay, both sound.
+    await setup(page,{ticker:'HMKB',func:'PL',width:1440,language,view:body=>{for(const p of body.pl)if(!p.withheld)p.flow={error:'loss'};return body;}});
+    await expect(income.locator('b')).toHaveCount(2);
+    await expect(income).not.toContainText('—');
+  });

@@ -3,6 +3,7 @@ import pytest
 
 from marketing import content, delivery, store
 from marketing.errors import MarketingError
+from fixed_clock import fix_clock
 from test_marketing_core import OWNER, NOW, account, candidate, evidence, isolated  # noqa: F401
 
 
@@ -61,9 +62,10 @@ def test_founder_map_is_owner_only_and_requires_reviewable_proof():
         founder.save(OWNER, "founder-role", fact_data(proof_url="javascript:alert(1)"), 0)
 
 
-def test_actual_founder_map_reaches_model_context_and_unsupported_ids_cannot_start():
+def test_actual_founder_map_reaches_model_context_and_unsupported_ids_cannot_start(monkeypatch):
     from marketing import agents, founder
     from test_marketing_production import ProductionModel, brief, prepare_accounts
+    fix_clock(monkeypatch, founder, *NOW.timetuple()[:6])
     prepare_accounts()
     founder.save(OWNER, "founder-role", fact_data(), 0)
     agents.start(OWNER, kind="content", message="Учесть роль основателя", evidence_ids=["decision"], production=brief(founder_fact_ids=["founder-role"]))
@@ -72,3 +74,14 @@ def test_actual_founder_map_reaches_model_context_and_unsupported_ids_cannot_sta
     assert model.calls[0][1]["founder_facts"][0]["wordings"]["ru"] == ["Я развиваю UZStock."]
     with pytest.raises(MarketingError):
         agents.start(OWNER, kind="content", message="Missing map", evidence_ids=["decision"], production=brief(event_id="missing-map", founder_fact_ids=["missing"]))
+
+
+def test_a_founder_fact_past_its_validity_cannot_start_a_task(monkeypatch):
+    from marketing import agents, founder
+    from test_marketing_production import brief, prepare_accounts
+    prepare_accounts()
+    founder.save(OWNER, "founder-role", fact_data(), 0)
+    fix_clock(monkeypatch, founder, 2027, 1, 1)
+    with pytest.raises(MarketingError) as refused:
+        agents.start(OWNER, kind="content", message="Учесть роль основателя", evidence_ids=["decision"], production=brief(founder_fact_ids=["founder-role"]))
+    assert refused.value.code == "FOUNDER_MAP_REQUIRED"

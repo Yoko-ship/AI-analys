@@ -19,6 +19,7 @@ import catalogue.periods as catalogue_periods
 import catalogue.settings as catalogue_settings
 import catalogue.snapshots as catalogue_snapshots
 import catalogue.storage as catalogue_storage
+from fixed_clock import fix_clock
 
 
 class TestPeriodKey:
@@ -242,9 +243,27 @@ class TestSeveralPeriodsPerTicker:
         monkeypatch.setattr(catalogue_storage, "_catalog_db_path", lambda: str(db))
         monkeypatch.setattr(catalogue_financial_store, "_maybe_seed_financials", lambda *a, **k: None)
         monkeypatch.setenv("FINANCIALS_ENRICH_ON_READ", "0")
+        # Late in a year: its first three quarters have ended, the year has not.
+        fix_clock(monkeypatch, catalogue_periods, 2026, 11, 15)
         conn = catalogue_storage.get_catalog_conn()
         yield conn
         conn.close()
+
+    @pytest.mark.parametrize(("moment", "stored"), [
+        ((2026, 12, 31, 23, 59), [(2025, 0), (2026, 3)]),
+        ((2027, 1, 1), [(2025, 0), (2026, 0), (2026, 3), (2026, 4)]),
+        ((2027, 4, 1), [(2025, 0), (2026, 0), (2026, 3), (2026, 4), (2027, 1)]),
+    ])
+    def test_the_turn_of_the_year_opens_the_ended_year_and_nothing_of_the_new_one(
+            self, catalog, monkeypatch, moment, stored) -> None:
+        fix_clock(monkeypatch, catalogue_periods, *moment)
+        catalogue_financial_store.bulk_upsert_financials([
+            {"ticker": "AAA", "year": year, "quarter": quarter, "net_income": 1.0}
+            for year, quarter in ((2025, 0), (2026, 0), (2026, 3), (2026, 4), (2027, 0), (2027, 1))])
+
+        rows = catalog.execute("SELECT year, quarter FROM catalog_financials "
+                               "WHERE ticker='AAA' ORDER BY year, quarter").fetchall()
+        assert [(r["year"], r["quarter"]) for r in rows] == stored
 
     def test_both_periods_survive_the_replace(self, catalog) -> None:
         last_fy = catalogue_periods._latest_complete_fiscal_year()

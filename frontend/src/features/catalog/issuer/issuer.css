@@ -377,6 +377,15 @@ html[data-theme="light"] .uzc .chead-card.is-small{box-shadow:0 10px 24px rgba(3
 .uzc .qsum{display:flex;flex-direction:column;gap:10px}
 .uzc .qsum div{padding:10px 12px;border-left:3px solid var(--qc);border-radius:0 10px 10px 0;background:color-mix(in srgb,var(--qc) 7%,transparent)}
 .uzc .qsum b{display:block;font-size:12.5px;color:var(--qc)}
+.uzc .qoff{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--surface-2);font-size:12.5px;line-height:1.5;color:var(--text-secondary)}
+.uzc .qoff b{color:var(--text);font-weight:600}
+.uzc .qoff ul{margin:6px 0 0;padding-left:18px}
+.uzc .qoff li{list-style:disc;overflow-wrap:anywhere}
+.uzc .qoff li+li{margin-top:4px}
+.uzc .binc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.uzc .binc div{padding:10px 12px;border-radius:10px;background:var(--surface-2)}
+.uzc .binc span,.uzc .binc small{display:block;font-size:12.5px;line-height:1.45;color:var(--text-secondary)}
+.uzc .binc b{display:block;margin:3px 0;font-size:17px;font-weight:600;color:var(--text)}
 .uzc .qsum span{display:block;margin-top:3px;font-size:13px;color:var(--text-secondary);line-height:1.45}
 .uzc .chw{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(240px,1fr);gap:18px;align-items:start;margin-top:8px}
 .uzc .chord{width:100%;max-width:560px;height:auto;display:block;margin:0 auto}

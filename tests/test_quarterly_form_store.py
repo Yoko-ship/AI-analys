@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from fixed_clock import fix_clock
+
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "openinfo" / "cbsk_2026q3_stored_form.json")
                      .read_text(encoding="utf-8"))
 # CBSK's nine months to 2026-09-30, as its form 1 and form 2 state them (thousand UZS).
@@ -374,9 +376,13 @@ def test_a_fourth_quarter_filing_is_no_annual(catalogue):
     assert "2025" not in years()
 
 
-def test_a_year_not_ended_is_not_read_from_the_store(catalogue):
+def test_a_year_not_ended_is_not_read_from_the_store(catalogue, monkeypatch):
+    from catalogue import periods
     store_annual(year=2026)
+    fix_clock(monkeypatch, periods, 2026, 12, 31, 23, 59)
     assert "2026" not in years()
+    fix_clock(monkeypatch, periods, 2027, 1, 1)
+    assert "2026" in years()
 
 
 def test_the_annual_page_shows_a_stored_year_and_its_passport(catalogue):

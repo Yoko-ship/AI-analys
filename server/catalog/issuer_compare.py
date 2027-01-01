@@ -30,7 +30,7 @@ from datetime import date, timedelta
 
 from server.catalog import coefficients, issuer_model as m, issuer_twelve, market_years
 from server.terminal.cbu import ranked_banks
-from unified import status
+from unified import metrics as unified_metrics, status
 
 # (key, unit, direction): direction 1 = higher is better.
 MX = (('rg', '%', 1), ('gm', '%', 1), ('om', '%', 1), ('nm', '%', 1), ('roe', '%', 1), ('roa', '%', 1),
@@ -232,8 +232,9 @@ def judged_history(co: m.Issuer) -> list[dict]:
     return hist if i < 0 else [*hist[:i], {k: None if k in marked else v for k, v in hist[i].items()}, *hist[i + 1:]]
 
 
-def scores(co: m.Issuer, sel, at, pool, metrics) -> list[dict]:
-    """Self and peer percentiles of each metric (ТЗ «Процентили для „Коэффициентов“»)."""
+def scores(co: m.Issuer, sel, at, pool, metrics, of=None) -> list[dict]:
+    """Self and peer percentiles of each metric (ТЗ «Процентили для „Коэффициентов“»);
+    `of` is the column of the year the figures of `of_year` are compared on, where it is not the period's own."""
     hist, out = judged_history(co), []
     for k, direction in metrics:
         ys = [i for i in range(co.grid['n']) if i <= sel and hist[i].get(k) is not None]
@@ -241,13 +242,49 @@ def scores(co: m.Issuer, sel, at, pool, metrics) -> list[dict]:
             continue
         last = ys[-1]
         lv = hist[last][k]
-        prev = [hist[i][k] for i in ys if i != last and i != co.grid['ytd']]
+        prev = [hist[i][k] for i in ys if i not in (last, co.grid['ytd'], _repeats(co, k, last))]
         self_pct = None
         if len(prev) >= 2 and not (k in PART_YEAR and last == co.grid['ytd']):
             self_pct = (sum((v - lv) * direction < 0 for v in prev) + sum(v == lv for v in prev) / 2) / len(prev) * 100
         share = below(at, co.ticker, pool, k)
         peer = None if share is None else (share if direction > 0 else 100 - share)
-        out.append({'k': k, 'self': self_pct, 'peer': peer, 'lv': lv, 'last': last})
+        out.append({'k': k, 'self': self_pct, 'peer': peer, 'lv': lv, 'last': last, **_dated(co, k, of)})
+    return out
+
+
+def _dated(co, k, of) -> dict:
+    return {'of': of} if of is not None and k in of_year(co) else {}
+
+
+# --------------------------------------------- a full year in place of twelve months
+def standing_year(co: m.Issuer) -> int | None:
+    """The column of the full year that stands for the issuer's twelve months, None where it has these (or neither)."""
+    base = (co.twelve or {}).get('base')
+    return co.grid['index'].get(str(base['year'])) if base and base['kind'] != 'ttm' and co.grid['ytd'] >= 0 else None
+
+
+def of_year(co: m.Issuer) -> frozenset:
+    """What is of that year then: all that is struck on the income statement. The balance is the latest one all the same."""
+    record = unified_metrics.METRICS['bank' if co.kind == 'bank' else 'industry']
+    if co.kind == 'bank':
+        return frozenset(record)
+    flows = {k for k, *_ in coefficients.KEYS[coefficients.family_of(co)]} - coefficients.AT_DATE - coefficients.OVER_YEARS - coefficients.TODAY
+    return frozenset({*record, *flows, *TWELVE_SUMS, *EBITDA, *WHOLE_YEAR})
+
+
+def _repeats(co: m.Issuer, k, last) -> int | None:
+    """The column whose very figure the unfinished period shows again: no past to set it against."""
+    return standing_year(co) if last == co.grid['ytd'] and k in of_year(co) else None
+
+
+def on_year(at: dict, year: dict, flows) -> dict[str, dict]:
+    """The rows `at` of the period chosen with `flows` of the year's rows in place of
+    their own: one and the same year for every company, and none for one without it."""
+    out = {}
+    for t in dict.fromkeys((*at, *year)):
+        row, then = at.get(t) or {}, year.get(t) or {}
+        marks = {**{k: v for k, v in (row.get('marks') or {}).items() if k not in flows}, **{k: v for k, v in (then.get('marks') or {}).items() if k in flows}}
+        out[t] = {**{k: v for k, v in row.items() if k != 'marks'}, **{k: then.get(k) for k in flows}, **({'marks': marks} if marks else {})}
     return out
 
 
@@ -264,12 +301,14 @@ def _self_rows(co: m.Issuer, sel, metrics):
             rows[k] = {'heat': [None] * len(ys), 'trend': None}  # an amount, or a rate of its own number of years: nothing to set it against
             continue
         part = k in PART_YEAR
-        vals = [v for i, v in zip(ys, hv) if v is not None and not (part and i == grid['ytd'])]
+        year = _repeats(co, k, grid['ytd'])
+        again = year is not None and hist[year].get(k) is not None  # the year's figure stands in both columns: one of them counts
+        vals = [v for i, v in zip(ys, hv) if v is not None and not ((part or again) and i == grid['ytd'])]
         med = median(vals)
         span = ((max(vals) - min(vals)) or 1) if vals else 1
         last_i = next((i for i, v in zip(reversed(ys), reversed(hv)) if i <= sel and v is not None), None)
         last_v = hist[last_i][k] if last_i is not None else None
-        prev = [hist[i].get(k) for i in ys if last_i is not None and i < last_i and i != grid['ytd']][-3:]
+        prev = [hist[i].get(k) for i in ys if last_i is not None and i < last_i and i not in (grid['ytd'], _repeats(co, k, last_i))][-3:]
         prev = [v for v in prev if v is not None]
         trend = None
         # Beside months of revenue growth the sign would be the last full year's, against the figure it stands by.
@@ -292,10 +331,10 @@ def _priced_heat(ys, priced, k, direction) -> list:
     return [None if v is None else max(-1.0, min(1.0, (v - med) / span * 2 * direction)) for v in values]
 
 
-def _pool_rows(co, chosen, today, metrics):
+def _pool_rows(co, chosen, today, metrics, of=None):
     """The heat map's peer half: median of the group and the issuer's place in it.
     Both are (rows, pool): of the chosen period, and of the latest one, where
-    today's multiples stand whatever period is chosen."""
+    today's multiples stand whatever period is chosen. `of` as in `scores`."""
     rows, good, bad = {}, [], []
     for k, _unit, direction in metrics:
         market = k in MARKET or k in coefficients.TODAY
@@ -308,10 +347,10 @@ def _pool_rows(co, chosen, today, metrics):
             n = gd if gd >= 50 else 100 - gd
             pp = {'gd': gd, 'word': word, 'n': n}
             if gd >= 70:
-                good.append({'k': k, 'n': n, 'word': word})
+                good.append({'k': k, 'n': n, 'word': word, **_dated(co, k, of)})
             if gd <= 30:
-                bad.append({'k': k, 'n': n, 'word': word})
-        rows[k] = {'mv': mv, 'pmed': usual(at, co.ticker, pool, k), 'pp': pp}
+                bad.append({'k': k, 'n': n, 'word': word, **_dated(co, k, of)})
+        rows[k] = {'mv': mv, 'pmed': usual(at, co.ticker, pool, k), 'pp': pp, **_dated(co, k, of)}
         if rows[k]['pmed'] is None and k not in coefficients.ALL and sum((at.get(x, {}).get('marks') or {}).get(k, {}).get('status') == 'other_period' for x in pool) >= 2:
             rows[k]['why'] = 'other_period'  # the group has the figure, of other twelve months (MCBA: 2025 beside 14 banks)
     good.sort(key=lambda x: -x['n'])
@@ -384,8 +423,9 @@ def chord_peers(co, at, pool, ms, size_key):
 
 
 def chord_years(co, sel, ms):
-    hist = judged_history(co)
-    ys = [i for i in range(co.grid['n']) if i <= sel and sum(hist[i].get(k) is not None for k, _ in ms) >= 6]
+    """The issuer's periods against each other; one whose profit is a full year's is that year itself and stays out."""
+    hist, again = judged_history(co), co.grid['ytd'] if standing_year(co) is not None else None
+    ys = [i for i in range(co.grid['n']) if i <= sel and i != again and sum(hist[i].get(k) is not None for k, _ in ms) >= 6]
     vals = [[hist[i][k] * d if hist[i].get(k) is not None else None for k, d in ms] for i in ys]
     return _chord(ys, vals, ms, len(ys) - 1) or {'members': [], 'reason': 'years'}
 
@@ -562,7 +602,8 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
             years[year]['cbu'] = {'date': c['date'], 'src': c['src']} if c else None
 
     periods = [(sel, m.peer_year(co, sel)) for sel in m.avail_years(co)]
-    for _, year in periods:
+    stands = standing_year(co)
+    for year in (*(year for _, year in periods), *(() if stands is None else (stands,))):
         if year not in years:
             add(year)
     for sel, year in periods:
@@ -572,18 +613,24 @@ def compare_view(co: m.Issuer, sector, group: dict[str, m.Issuer], sectors: dict
         for k, _unit, direction in ratio_metrics:
             if priced and direction and k in market_years.KEYS:
                 self_rows[k]['heat'] = _priced_heat(ys, priced, k, direction)
+        # No twelve months of its own: what the profit is in is set against that very year of the others (MCBA: 2025 beside 2025).
+        of = stands if sel == co.grid['ytd'] and stands != year else None
+        beside, lists = at, y
+        if of is not None:
+            beside = on_year(at, years[of]['at'], of_year(co))
+            lists = {name: list(dict.fromkeys((*y[name], *years[of][name]))) for name in ('same', 'all')}
         pools = {}
         for name in ('same', 'all'):
-            pool = y[name] if len(y[name]) + 1 >= FEWEST else []  # two companies of a type are nobody to compare with
-            rows, good, bad = _pool_rows(co, (at, pool), (years[live]['at'], years[live][name]), ratio_metrics)
+            pool = lists[name] if len(lists[name]) + 1 >= FEWEST else []  # two companies of a type are nobody to compare with
+            rows, good, bad = _pool_rows(co, (beside, pool), (years[live]['at'], years[live][name]), ratio_metrics, of)
             pools[name] = {'rows': rows, 'good': good, 'bad': bad,
-                           'quad': [s for s in scores(co, sel, at, pool, score_metrics) if s['self'] is not None and s['peer'] is not None],
-                           'chord': chord_peers(co, at, pool, chord_metrics, size_key)}
-        entry = {'year': year, 'ys': ys, 'self': self_rows, 'pools': pools, 'chordYears': chord_years(co, sel, chord_metrics)}
+                           'quad': [s for s in scores(co, sel, beside, pool, score_metrics, of) if s['self'] is not None and s['peer'] is not None],
+                           'chord': chord_peers(co, beside, pool, chord_metrics, size_key)}
+        entry = {'year': year, 'ys': ys, 'self': self_rows, 'pools': pools, 'chordYears': chord_years(co, sel, chord_metrics), **({} if of is None else {'of': of})}
         if bank:
             checked = m.bank_checked(co)
             ov = m.near_idx(co, sel, lambda j: checked[j]['bal'] and co.g('NP', j) is not None and m.bank_pl_ok(co, j))
-            entry['overview'] = sorted([s for s in scores(co, ov, at, y['all'], score_metrics) if s['peer'] is not None],
+            entry['overview'] = sorted([s for s in scores(co, ov, beside, lists['all'], score_metrics, of) if s['peer'] is not None],
                                        key=lambda s: -s['peer'])
             entry['peers'] = bank_peers(co, at, y['all'])
         else:
@@ -631,7 +678,7 @@ def convert_compare(view: dict[str, Any], rates: list[dict | None]) -> dict[str,
                 peers = {name: {**p, 'med': conv(p['med'], y)} for name, p in peers.items()}
         sels[sel] = {**entry, 'peers': peers}
         if entry.get('pools'):  # the issuer's amount and the group's, beside the ratios
-            sels[sel]['pools'] = {name: {**pool, 'rows': {k: {**r, **{f: money(k, r[f], view['live'] if k in coefficients.TODAY else entry['year']) for f in ('mv', 'pmed')}} if k in coefficients.MONEY else r
+            sels[sel]['pools'] = {name: {**pool, 'rows': {k: {**r, **{f: money(k, r[f], view['live'] if k in coefficients.TODAY else r.get('of', entry['year'])) for f in ('mv', 'pmed')}} if k in coefficients.MONEY else r
                                                          for k, r in pool['rows'].items()}} for name, pool in entry['pools'].items()}
     return {**view, 'years': years, 'sel': sels, 'coef': {**view['coef'], 'own': [told(row, i) for i, row in enumerate(view['coef']['own'])],
                                                                   **({'priced': {i: told(row, i) for i, row in view['coef']['priced'].items()}} if view['coef'].get('priced') else {})}}

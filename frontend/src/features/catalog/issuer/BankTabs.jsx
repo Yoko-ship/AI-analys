@@ -7,7 +7,7 @@ import { FlowCard, FlowSwitch, WithheldCard, lineWords } from './IndustryTabs.js
 import { bankColumns, groupOf, noUsual } from './coefficients.js';
 import { lang, t, tn } from './i18n.js';
 import { peerSheet } from './sheets.js';
-import { isTwelve, metricLabels, metricPeriod, peerCell, whyMissing, whyNoLine } from './reasons.js';
+import { inYear, isTwelve, metricLabels, metricPeriod, peerCell, whyMissing, whyNoLine } from './reasons.js';
 import { BANK_ROWS, BANK_RVSETS, MONEY_KEYS, balanceWhy, bankChecked, bankPlOk, bankValue, history, metricName, nearIdx, nf, paramFromKey, plIdx, plShown, share } from './model.js';
 
 export function BankOverview({ ctx }) {
@@ -41,8 +41,8 @@ export function BankOverview({ ctx }) {
     </div>
     {peers && peers.all.length < 2 ? <p className="smallnote" style={{ marginTop: 12 }}>{t('Сравнить с другими банками за {p} пока не с кем: у них нет этой отчётности.', { p: grid.short[peers.year] })}</p> : peers ? <>
       <div className="sw" style={{ marginTop: 12 }}>
-        <div className="card" style={{ '--sc': 'var(--success)' }}><h4>{t('Сильнее других банков')}</h4>{S.filter(s => s.peer >= 70).slice(0, 4).map(s => <p key={s.k}><b>{t(metricName(true, s.k))}</b> — {t('лучше, чем у {n} банков', { n: share(s.peer) })}</p>)}{!S.some(s => s.peer >= 70) && <p>{t('Явных преимуществ нет')}</p>}</div>
-        <div className="card" style={{ '--sc': 'var(--danger)' }}><h4>{t('Слабее других банков')}</h4>{S.filter(s => s.peer <= 30).reverse().slice(0, 4).map(s => <p key={s.k}><b>{t(metricName(true, s.k))}</b> — {t('хуже, чем у {n} банков', { n: share(100 - s.peer) })}</p>)}{!S.some(s => s.peer <= 30) && <p>{t('Явных отставаний нет')}</p>}</div>
+        <div className="card" style={{ '--sc': 'var(--success)' }}><h4>{t('Сильнее других банков')}</h4>{S.filter(s => s.peer >= 70).slice(0, 4).map(s => <p key={s.k}><b>{t(metricName(true, s.k))}</b>{s.of != null && <> {inYear(grid, s.of)}</>} — {t('лучше, чем у {n} банков', { n: share(s.peer) })}</p>)}{!S.some(s => s.peer >= 70) && <p>{t('Явных преимуществ нет')}</p>}</div>
+        <div className="card" style={{ '--sc': 'var(--danger)' }}><h4>{t('Слабее других банков')}</h4>{S.filter(s => s.peer <= 30).reverse().slice(0, 4).map(s => <p key={s.k}><b>{t(metricName(true, s.k))}</b>{s.of != null && <> {inYear(grid, s.of)}</>} — {t('хуже, чем у {n} банков', { n: share(100 - s.peer) })}</p>)}{!S.some(s => s.peer <= 30) && <p>{t('Явных отставаний нет')}</p>}</div>
       </div>
       <p className="smallnote" style={{ marginTop: 10 }}>{t('Сравнение с {n} {w} по отчётности НСБУ за {p}. Подробно — во вкладке «Коэффициенты».', { n: peers.all.length, w: tn(peers.all.length, 'банком', 'банками', 'банками'), p: grid.short[peers.year] })}</p>
     </> : <PeersPending ctx={ctx} />}
@@ -58,6 +58,14 @@ export function BankTable({ ctx, which }) {
     exportPath={`/api/company/${encodeURIComponent(co.ticker)}/financials/columns.{ext}?form=NSBU&scope=separate&freq=annual&view=template&statement=${which === 'pl' ? 'income' : 'balance'}&layout=table&lang=${lang()}&tab=original&from_year=${grid.keys[0]}`} />;
 }
 
+/** The two incomes a bank's total is made of, each as it stands, where «Мост» and «Поток» cannot show them. */
+function BankIncome({ ctx, i }) {
+  const { co } = ctx;
+  return <div className="binc" data-testid="bank-income">{[['II', 'Процентные доходы'], ['NI', 'Непроцентные доходы']].map(([code, name]) => {
+    const v = bankValue(co, code, i), filed = v == null ? co.asFiled[code]?.[i]?.v ?? null : null;
+    return <div key={code}><span>{t(name)}</span><b>{(v ?? filed) == null ? '—' : `${ctx.f(v ?? filed)} ${ctx.UC}`}</b>{filed != null ? <small>⚠ {t('как в отчёте · не сходится')}</small> : v == null && <small>{whyNoLine(co, code, i)}</small>}</div>; })}</div>;
+}
+
 export function BankPL({ ctx }) {
   const { co, grid } = ctx, i = plIdx(co, ctx.sel), pl = co.pl[i];
   const H = history(co), ys = grid.all.filter(j => H[j].nim != null || H[j].yl != null);
@@ -65,9 +73,9 @@ export function BankPL({ ctx }) {
   const L = [['yiea', 'Доходность проц. активов', '#70b2de'], ['yl', 'Доходность кредитов', '#a39ae6'], ['cof', 'Стоимость фондирования', '#e2807a'], ['nim', 'NIM', '#52bd92']];
   return <div className="tabc">
     <FbNote ctx={ctx} got={i} what="нет отчёта о прибылях" />
-    {pl.withheld ? <WithheldCard ctx={ctx} i={i} title={ctx.ui.plv === 'flow' ? t('Доходы и расходы банка') : t('От совокупного дохода к чистой прибыли')} sub={`${grid.short[i]} · ${ctx.UC}`} />
+    {pl.withheld ? <WithheldCard ctx={ctx} i={i} title={ctx.ui.plv === 'flow' ? t('Доходы и расходы банка') : t('От совокупного дохода к чистой прибыли')} sub={`${grid.short[i]} · ${ctx.UC}`}><BankIncome ctx={ctx} i={i} /></WithheldCard>
       : ctx.ui.plv === 'flow'
-      ? <FlowCard ctx={ctx} title={t('Доходы и расходы банка')} sub={`${grid.short[i]} · ${ctx.UC}`} flow={pl.flow} />
+      ? <FlowCard ctx={ctx} title={t('Доходы и расходы банка')} sub={`${grid.short[i]} · ${ctx.UC}`} flow={pl.flow}><BankIncome ctx={ctx} i={i} /></FlowCard>
       : <div className="card box"><div className="hrow"><div><h3>{t('От совокупного дохода к чистой прибыли')}</h3><p className="sub">{grid.short[i]} · {ctx.UC} · {t('справа доля от совокупного дохода')}</p></div><span className="sp" /><FlowSwitch ctx={ctx} /></div>
         <Bridge ctx={ctx} bridge={pl.bridge} baseLabel={t('% сов. д.')} /></div>}
     {fx != null && <p className="smallnote" style={{ marginTop: 8 }}>{t('Совокупный доход — процентные и непроцентные доходы, как в отчёте (стр. 1л + 4е). Прибыль по валютным операциям (стр. 4б) входит в него полностью, а убытки по ним (стр. 5б) — в непроцентные расходы; их разница — {v} {u}.', { v: ctx.f(fx), u: ctx.U })}</p>}
