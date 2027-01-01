@@ -1240,6 +1240,17 @@ for(const [width,language,theme] of [[1440,'ru','dark'],[1440,'en','light'],[390
     await noSideways(page);
   });
 
+for(const width of [1440,390])
+  test(`words opened while the page is still coming in stand on the screen (${width}px)`,async({page})=>{
+    // January 2027: a page that came in with a transform was the frame of the words, and a quick tap put them off the screen.
+    await page.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>document.head.append(Object.assign(document.createElement('style'),{textContent:'.content > *{animation-duration:60s!important}'}))));
+    await setup(page,{func:'PL',query:'&y=2026-09-30&u=mn',width,view:body=>{refuse(body,'F2010',6,'SOURCE_GROSS_PROFIT_MISMATCH');return body;}});
+    const signs=statement(page.getByTestId('issuer-page')).locator('button.asfiled');
+    await expect(signs.first()).toBeVisible();
+    expect(await page.locator('.catalog-shell').evaluate(el=>el.getAnimations().length),'it is still coming in').toBeGreaterThan(0);
+    await readsWhole(page,signs);
+  });
+
 test('a quarter struck from a corrected total says so, and the file marks it',async({page})=>{
   const q=structuredClone(payloads.quarters.UZS.CBSK),i=q.keys.length-1;
   q.lines.F2020[i]=-1866854.479;q.corrected={F2020:q.keys.map((_,k)=>k===i?{filed:-1226233.813,reason:'PRIOR_YEAR_COST',calc:true}:null)};
@@ -2022,9 +2033,9 @@ const matrixOf=(points)=>{
   const answer=structuredClone(payloads.compare.UZS.HMKB),entry=answer.sel['6'],year=answer.years['6'];
   for(const t of ['BNKA','BNKB','BNKC'])year.at[t]={...year.at.SQBN};
   year.same=year.all=['SQBN','BNKA','BNKB','BNKC'];entry.of=5;
-  const flow=new Set(['nim','spr','nis','cir','roe','roa','cor']),of=k=>flow.has(k)?{of:5}:{};
+  const flow=new Set(['nim','yiea','spr','nis','cir','roe','roa','cor']),of=k=>flow.has(k)?{of:5}:{};
   for(const pool of Object.values(entry.pools)){
-    for(const k of ['lg','dg','nim','iea','spr','nis','cir','roe','roa','res','ldr','er','liq'])pool.rows[k]={mv:12,pmed:10,pp:{gd:75,word:'better',n:75},...of(k)};
+    for(const k of ['lg','dg','nim','yiea','iea','spr','nis','cir','roe','roa','res','ldr','er','liq'])pool.rows[k]={mv:12,pmed:10,pp:{gd:75,word:'better',n:75},...of(k)};
     pool.rows.cor={pmed:2,of:5};pool.rows.spr={mv:4,of:5};
     pool.quad=points.map((k,i)=>({k,self:12+i*9,peer:90-i*9,lv:12,last:6,...of(k)}));
     pool.good=[{k:'nim',n:75,word:'better',of:5},{k:'er',n:75,word:'better'}];
@@ -2034,11 +2045,15 @@ const matrixOf=(points)=>{
 const withCompare=async(ticker,answer,run)=>{const whole=payloads.compare.UZS[ticker];payloads.compare.UZS[ticker]=answer;try{await run();}finally{payloads.compare.UZS[ticker]=whole;}};
 for(const [width,theme,language] of [[1440,'dark','ru'],[390,'light','ru'],[390,'dark','uz'],[1440,'light','en']])
   test(`a matrix of two dates says which points are of the full year and why the rest are not there (${width}px, ${theme}, ${language})`,async({page},testInfo)=>{
-    await withCompare('HMKB',matrixOf(['nim','nis','cir','roe','iea','res','er']),async()=>{
+    await withCompare('HMKB',matrixOf(['nim','yiea','nis','cir','roe','iea','res','er']),async()=>{
       await setup(page,{ticker:'HMKB',func:'RAT',width,theme,language,view:ofLastYear});
       const issuer=page.getByTestId('issuer-page'),card=issuer.getByTestId('quad-card'),off=card.getByTestId('quad-off');
-      await expect(card.locator('.qp')).toHaveCount(7);
-      await expect(card.locator('.qp[data-of="2025"]')).toHaveCount(4);
+      await expect(card.locator('.qp')).toHaveCount(8);
+      await expect(card.locator('.qp[data-of="2025"]')).toHaveCount(5);
+      const w=ru=>language==='ru'?ru:DICT[ru][language==='uz'?0:1];
+      // January 2027: the matrix had «Непроц. доходы» and no interest income.
+      for(const name of ['Процентные доходы','Непроц. доходы'])await expect(card.locator('.qp text').getByText(w(name),{exact:true})).toBeVisible();
+      await expect(card.getByTestId('quad-income')).toHaveText(w('«Процентные доходы» — сколько банк получил с каждых 100 сум процентных активов за год, «Непроц. доходы» — доля остальных доходов в операционном доходе.'));
       await expect(off.locator('li').first()).toBeVisible();
       if(language==='ru'){
         await expect(card.getByTestId('quad-note')).toHaveText('Точки-кольца — за 2025 год: и у компании, и у тех, с кем её сравнивают, потому что за 12 месяцев их не посчитать. Остальные точки — на 30.09.2026.');
@@ -2061,18 +2076,100 @@ for(const [width,theme,language] of [[1440,'dark','ru'],[390,'light','ru'],[390,
     });
   });
 
+// «Барча эмитентларни кўриб чиқ»: of any company and any year, a ratio has a point or a line that says why not.
+for(const [ticker,scored] of [['HMKB',15],['SQBN',15],['ABKZ',11],['CBSK',11],['AGMKP',11],['UZAS',null],['TSTA',null],['LSTA',null],['EXCH',null]])
+  test(`no ratio leaves the matrix without a word, whatever the year (${ticker})`,async({page})=>{
+    await setup(page,{ticker,func:'RAT'});
+    const issuer=page.getByTestId('issuer-page'),card=issuer.getByTestId('quad-card'),years=issuer.getByRole('group',{name:'Год'}).getByRole('button');
+    await expect(card).toBeVisible();
+    const sums=new Set();
+    for(const button of await years.all()){
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed','true');
+      if(!await card.count())continue; // the made-up companies are recorded for the latest period alone
+      const points=await card.locator('.qsum b').evaluateAll(list=>list.reduce((n,b)=>n+Number(b.textContent.split('·').at(-1)),0));
+      const lines=await card.getByTestId('quad-off').locator('li').allInnerTexts();
+      const off=lines.reduce((n,line)=>n+line.split(': ')[0].split(', ').length,0);
+      for(const line of lines)expect(line.split(': ').slice(1).join(': ').length,line).toBeGreaterThan(12);
+      sums.add(points+off);
+    }
+    expect([...sums],'the same ratios every year, drawn or explained').toHaveLength(1);
+    if(scored)expect([...sums]).toEqual([scored]);
+  });
+
 test('an empty matrix names every ratio it lacks, and a matrix of one date has no note of two',async({page})=>{
   await withCompare('HMKB',matrixOf([]),async()=>{
     await setup(page,{ticker:'HMKB',func:'RAT',view:ofLastYear});
     const card=page.getByTestId('quad-card');
     await expect(card.locator('.qp')).toHaveCount(0);
-    await expect(card.getByTestId('quad-off')).toContainText('Нет в матрице: 14');
+    await expect(card.getByTestId('quad-off')).toContainText('Нет в матрице: 15');
   });
   await setup(page,{ticker:'AGMKP',func:'RAT'});
   await expect(page.getByTestId('quad-card')).toBeVisible();
   await expect(page.getByTestId('quad-note')).toHaveCount(0);
   await expect(page.getByTestId('quad-card')).toContainText('«К себе»');
 });
+
+// January 2027: with interest income in the matrix, its name was printed over «Стоимость риска» (Asia Alliance Bank) and over
+// «Непроц. доходы +1» (Universal bank, phone). Ratios stand at the same few shares, so they crowd by the edges.
+const BANK_POINTS=['lg','dg','nim','yiea','iea','spr','nis','cir','roe','roa','cor','res','ldr','er','liq'];
+const crowded={
+  // Mikrokreditbank 2025 as its chart stood, with interest income beside «Непроц. доходы».
+  mikrokredit:{er:[60,81],res:[60,63],nis:[100,50],cor:[100,44],spr:[100,37],liq:[100,37],lg:[50,40],dg:[50,33],nim:[0,31],cir:[20,20],iea:[0,19],roe:[80,19],roa:[80,19],ldr:[100,6],yiea:[100,52]},
+  // Two ratios on one point right above a third, all by the right edge.
+  joined:{yiea:[100,57],nis:[100,57],cor:[100,54],liq:[100,50],spr:[100,46],ldr:[100,42],er:[75,54],res:[75,50],roe:[75,46],roa:[75,46],nim:[50,57],iea:[50,54],cir:[50,50],lg:[25,57],dg:[25,54]},
+  phone:{yiea:[62,57],nis:[75,54],iea:[75,54],liq:[62,31],ldr:[75,29],cor:[62,50],res:[50,54],roe:[50,31],roa:[50,31],nim:[75,50],spr:[88,57],cir:[88,31],er:[38,57],lg:[38,31],dg:[88,50]},
+  column:Object.fromEntries(BANK_POINTS.map((k,i)=>[k,[100,88-i*5]])),
+};
+// Shares as ranks give them: among four or five past years, among thirteen banks.
+const ranked=seed=>{let n=seed;const next=m=>(n=(n*1103515245+12345)%2147483648)%m;return Object.fromEntries(BANK_POINTS.map(k=>[k,[next(5)*25,Math.round(next(14)/13*100)]]));};
+for(let n=1;n<=10;n++)crowded[`ranked ${n}`]=ranked(n*7919);
+/** What is printed over what, in the chart as drawn. */
+const printedOver=svg=>{
+  const box=el=>{const b=el.getBBox();return [b.x,b.y,b.x+b.width,b.y+b.height];},over=(a,b)=>Math.min(a[2],b[2])-Math.max(a[0],b[0])>.5&&Math.min(a[3],b[3])-Math.max(a[1],b[1])>.5;
+  const points=[...svg.querySelectorAll('.qp')].map(g=>({name:g.querySelector('text')?.textContent,text:g.querySelector('text'),dot:g.querySelector('circle'),line:g.querySelector('line')})),out=[];
+  const frame=box(svg.querySelectorAll('rect')[2]);
+  for(const p of points)if(p.text){
+    const b=box(p.text);
+    if(b[0]<frame[0]||b[2]>frame[2]||b[1]<frame[1]||b[3]>frame[3])out.push(`${p.name} leaves the chart`);
+    for(const q of points)if(q!==p){
+      if(q.text&&q.name>p.name&&over(b,box(q.text)))out.push(`${p.name} over ${q.name}`);
+      if(over(b,box(q.dot)))out.push(`${p.name} over the dot of ${q.name||'another'}`);
+      if(q.line)for(let i=0;i<=20;i++){const at=q.line.getPointAtLength(q.line.getTotalLength()*i/20);if(at.x>b[0]&&at.x<b[2]&&at.y>b[1]&&at.y<b[3]){out.push(`the line of ${q.name} through ${p.name}`);break;}}
+    }
+  }
+  return out;
+};
+const crowds=Object.entries(crowded),PER_PAGE=7; // one for each year of the recorded bank
+for(const [theme,language] of [['dark','ru'],['light','uz'],['light','en']])for(let from=0;from<crowds.length;from+=PER_PAGE)
+  test(`no name in the matrix is printed over another (${theme}, ${language}, from ${crowds[from][0]})`,async({page},testInfo)=>{
+    const answer=structuredClone(payloads.compare.UZS.HMKB),part=crowds.slice(from,from+PER_PAGE),years=Object.keys(answer.sel);
+    const w=ru=>language==='ru'?ru:DICT[ru]?.[language==='uz'?0:1]||ru,income=w('Процентные доходы');
+    part.forEach(([,at],i)=>{for(const pool of Object.values(answer.sel[years[i]].pools))pool.quad=BANK_POINTS.map(k=>({k,self:at[k][0],peer:at[k][1],lv:12,last:i}));});
+    await withCompare('HMKB',answer,async()=>{
+      await setup(page,{ticker:'HMKB',func:'RAT',theme,language});
+      const card=page.getByTestId('quad-card'),svg=card.locator('svg.quad'),buttons=page.getByTestId('issuer-page').getByRole('group',{name:w('Год')}).getByRole('button');
+      await page.evaluate(()=>document.fonts.ready);
+      for(const [i,[name]] of part.entries()){
+        await page.setViewportSize({width:1440,height:1000});
+        await buttons.nth(i).click();
+        await expect(buttons.nth(i)).toHaveAttribute('aria-pressed','true');
+        for(const width of [1440,390,320]){
+          await page.setViewportSize({width,height:width<700?844:1000});
+          // The chart takes the width of its card.
+          await expect.poll(async()=>await svg.evaluate(el=>Math.abs(el.getBoundingClientRect().width-Number(el.getAttribute('width')))<1&&Number(el.getAttribute('width'))<=innerWidth),`${name}, ${width}px is laid`).toBe(true);
+          const at=`${name}, ${width}px`;
+          expect.soft(await svg.evaluate(printedOver),at).toEqual([]);
+          // A name there is no room for stands in the lists, as every other.
+          expect((await card.locator('.qsum span').allTextContents()).join(', ').split(', ').filter(x=>x!=='—')).toHaveLength(BANK_POINTS.length);
+          const named=await card.locator('.qp text').allTextContents(),dots=await card.locator('.qp').count();
+          testInfo.annotations.push({type:at,description:`${dots} points, ${dots-named.length} without a name`});
+          if(['mikrokredit','joined','phone'].includes(name)&&width>=390)expect.soft(named.some(x=>x.includes(income)),`${at}: ${named}`).toBe(true);
+          if(name==='mikrokredit'||name==='joined'||name==='phone')await card.screenshot({path:testInfo.outputPath(`names-${name}-${width}.png`)});
+        }
+      }
+    });
+  });
 
 for(const [width,language] of [[1440,'ru'],[390,'uz'],[390,'en']])
   test(`a bank shows its interest and its non-interest income together wherever the chart cannot be drawn (${width}px, ${language})`,async({page},testInfo)=>{

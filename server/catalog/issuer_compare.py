@@ -39,7 +39,7 @@ SM = (('rg', 1), ('gm', 1), ('om', 1), ('nm', 1), ('roe', 1), ('roa', 1), ('de',
 BMX = (('lg', '%', 1), ('dg', '%', 1), ('nim', '%', 1), ('yiea', '%', 1), ('yl', '%', 1), ('cof', '%', -1), ('spr', 'п.п.', 1),
        ('nis', '%', 1), ('cir', '%', -1), ('roe', '%', 1), ('roa', '%', 1), ('cor', '%', -1), ('res', '%', -1), ('iea', '%', 1),
        ('ldr', '%', -1), ('dsh', '%', 1), ('tdsh', '%', 1), ('er', '%', 1), ('liq', '%', 1), ('pe', '×', -1), ('pb', '×', -1), ('dy', '%', 1))
-BSM = (('lg', 1), ('dg', 1), ('nim', 1), ('iea', 1), ('spr', 1), ('nis', 1), ('cir', -1), ('roe', 1), ('roa', 1), ('cor', -1),
+BSM = (('lg', 1), ('dg', 1), ('nim', 1), ('yiea', 1), ('iea', 1), ('spr', 1), ('nis', 1), ('cir', -1), ('roe', 1), ('roa', 1), ('cor', -1),
        ('res', -1), ('ldr', -1), ('er', 1), ('liq', 1))
 MARKET = frozenset({'pe', 'pb', 'dy'})
 # Growth since the previous year end: a year-to-date figure covers fewer months

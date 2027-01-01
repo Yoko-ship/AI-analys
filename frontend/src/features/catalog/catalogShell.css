@@ -12,6 +12,8 @@ html[data-theme="dark"] body:has(.catalog-shell),html[data-theme="dark"] body:ha
 html[data-theme="light"] body:has(.catalog-shell),html[data-theme="light"] body:has(.catalog-shell) .app-shell-wrap{background:#f4f5f7}
 
 #root .content:has(> .catalog-shell){padding:20px 28px 60px}
+/* It comes in by its light alone: with a transform it would be the frame of what is fixed inside it, the words of a tapped sign. */
+.content > .catalog-shell{animation-name:page-arrives}
 #root .catalog-layout.catalog-shell{display:flex;flex-direction:column;align-items:stretch;gap:16px;padding:0;background:none;font:14px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--text)}
 #root .catalog-shell .mono,#root .catalog-shell .cs-search kbd{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:500;font-variant-numeric:normal}
 

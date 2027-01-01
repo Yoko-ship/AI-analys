@@ -1,4 +1,7 @@
 """ТЗ «единый расчёт» §7: «Аналоги» и медианы compare one and the same twelve months."""
+import re
+from pathlib import Path
+
 import pytest
 
 from server.catalog import issuer_compare as c, issuer_model as m, usd_rates
@@ -245,13 +248,14 @@ YEARS = ['2022', '2023', '2024', '2025', 'asof:2026-09-30']
 LONG = {'keys': YEARS, 'ytd': 4, 'months': 9, 'ytdDate': '2026-09-30', 'n': 5, 'index': {k: i for i, k in enumerate(YEARS)}}
 
 
-def bank(ticker, costs, twelve=None, gone=()):
+def bank(ticker, costs, twelve=None, gone=(), income=150):
     """A bank of 100 a year of operating income, so its costs are its cost-to-income. `twelve`
     is that of its twelve months; without one they cannot be assembled and 2025 stands for them (MCBA)."""
     part = [1, 1, 1, 1, .75]
     flow = lambda v: [None if i in gone else x * p for i, (x, p) in enumerate(zip(v if isinstance(v, list) else [v] * 5, part))]
-    lines = {'A': [1000, 1100, 1200, 1300, 1400], 'L': [900, 980, 1060, 1140, 1220], 'E': [100, 120, 140, 160, 180], 'II': flow(150), 'IE': flow(80), 'NI': flow(50), 'NE': flow(20),
-             'OPX': flow([*costs, costs[-1]]), 'NP': flow(20), 'CASH': [100, 110, 120, 130, 210], 'CBU': [0] * 5, 'IB': [0] * 5}
+    lines = {'A': [1000, 1100, 1200, 1300, 1400], 'L': [900, 980, 1060, 1140, 1220], 'E': [100, 120, 140, 160, 180], 'II': flow(income) if income else [None] * 5, 'IE': flow(80), 'NI': flow(50), 'NE': flow(20),
+             'OPX': flow([*costs, costs[-1]]), 'NP': flow(20), 'CASH': [100, 110, 120, 130, 210], 'CBU': [0] * 5, 'IB': [0] * 5,
+             'L7A': [700, 770, 840, 910, 980], 'RES': [20] * 5}
     co = m.Issuer(ticker, 'bank', LONG, lines)
     year = m.full_history(co)[3]
     metrics = {k: {'value': year[k], 'status': 'ok' if year[k] is not None else 'no_data', 'marks': [] if year[k] is not None else ['no_data']} for k in BANK}
@@ -280,6 +284,29 @@ def test_a_bank_on_its_last_full_year_is_set_against_that_year_of_the_others():
     assert {'cir', 'nis', 'roe', 'roa', 'er', 'liq'} <= set(quad) and 'of' not in quad['er']
     assert entry['of'] == 3 and {p['k']: p.get('of') for p in entry['overview']}['cir'] == 3
     assert all(x.get('of') == 3 for x in (*entry['pools']['all']['good'], *entry['pools']['all']['bad']) if x['k'] in BANK)
+
+
+def test_interest_income_stands_in_the_matrix_beside_non_interest_income():
+    """January 2027: «Непроц. доходы» had a point for every bank, its interest income had none (Mikrokreditbank)."""
+    me, others = bank('AAA', [60, 50, 40, 55]), [bank('BBB', [45] * 4, 90.0), bank('CCC', [70] * 4, 91.0), bank('DDD', [30] * 4, 92.0)]
+    v = banks(me, *others)
+    on_year, year = ({p['k']: p for p in v['sel'][sel]['pools']['all']['quad']} for sel in (4, 3))
+    assert {'yiea', 'nis'} <= set(on_year) and {'yiea', 'nis'} <= set(year)
+    assert on_year['yiea']['of'] == 3 and on_year['yiea']['lv'] == pytest.approx(150 / 875 * 100), 'of 2025, to the average of 840 and 910'
+    assert {k: on_year['yiea'][k] for k in ('self', 'peer', 'lv')} == {k: year['yiea'][k] for k in ('self', 'peer', 'lv')}, 'the very point of 2025'
+    assert 'yiea' in {p['k'] for p in v['sel'][4]['overview']}
+    assert v['coef']['chord'] == len(c.BSM) - 1, 'the round matrix counts it too, without equity to assets'
+    # A bank whose report has no such line gets no point, and nothing in its place.
+    entry = banks(bank('AAA', [60, 50, 40, 55], income=None), *others)['sel'][4]
+    assert {p['k'] for p in entry['pools']['all']['quad']} >= {'er', 'liq'} and 'yiea' not in {p['k'] for p in entry['pools']['all']['quad']} and entry['pools']['all']['rows']['yiea']['mv'] is None
+
+
+def test_the_page_asks_after_every_ratio_the_server_scores():
+    """A ratio scored here and unknown to the page would be drawn by its code; one known there alone would be listed as missing for ever."""
+    text = (Path(__file__).parents[1] / 'frontend/src/features/catalog/issuer/model.js').read_text(encoding='utf-8')
+    for name, scored in (('SM', c.SM), ('BSM', c.BSM)):
+        line = re.search(rf'^export const {name} = (.+);$', text, re.M)[1]
+        assert [(k, int(d)) for k, d in re.findall(r"\['(\w+)', '[^']+', (-?1)\]", line)] == list(scored)
 
 
 def test_the_year_that_stands_for_twelve_months_is_not_counted_twice_in_the_banks_own_history():

@@ -6,6 +6,7 @@ import { PeerCell } from './BankTabs.jsx';
 import { COEF, HOW, OVER_YEARS, PRICES, TYPE, YEAR_HOW, awaited, coefCell, coefPeriod, coefText, coefUnit, groupOf, isPast, isToday, noUsual, ofOneType, peerViews, ratioGroups, todayAt, yearCell } from './coefficients.js';
 import { t, tn } from './i18n.js';
 import { cellPeriod, cellYear, columnHead, growthSpan, inYear, isFallback, isTwelve, metricAxis, metricCell, metricPeriod, peerCell, spoiledShort, spoiledStory, wholeYear } from './reasons.js';
+import { nameWidth, placeNames } from './quadLabels.js';
 import { peerSheet } from './sheets.js';
 import { BSM, MONEY_KEYS, RVSETS, SM, axisLabel, dfmt, fmtRatio, metricName, metricUnit, nf, nfMax, paramFromKey, perShare, share, whole } from './model.js';
 
@@ -163,8 +164,10 @@ function missingPoints(ctx, points, rows, group) {
   for (const [k] of bank ? BSM : SM) {
     if (there.has(k) || hidden.has(k) || (COEF[k] && !own.has(k))) continue;
     const r = rows[k] || {}, whyAt = i => cellOf(ctx, k, i, unitOf(bank, k)).why;
+    // Growth of revenue is compared by whole years: it is the last of them that lacks the figure, not the months beside it (AGMKP).
+    const column = wholeYear(ctx.co, k, peers.year) ? peers.year - 1 : peers.year;
     const why = !group.enough ? t('сравнивать не с кем, нужны хотя бы три компании того же вида')
-      : r.mv == null ? (r.of != null && whyAt(r.of)) || whyAt(peers.year) || t('нет данных')
+      : r.mv == null ? (r.of != null && whyAt(r.of)) || whyAt(column) || t('нет данных')
       : !r.pp ? t('Показатель есть меньше чем у трёх компаний группы')
       : SINCE_JANUARY.has(k) && peers.year === grid.ytd ? t('с начала года, с целыми годами не сравнивается')
       : t('нет хотя бы двух прошлых лет с этим показателем, чтобы сравнить компанию с самой собой');
@@ -175,24 +178,23 @@ function missingPoints(ctx, points, rows, group) {
 
 const tipOf = p => t('{l}: {v} · лучше, чем в {s} прошлых лет · лучше, чем у {q} аналогов', { l: p.l, v: nf(p.lv, 2), s: share(p.self), q: share(p.peer) });
 
+const NAME_FONT = '600 12px Inter,sans-serif';
+
 function Quad({ ctx, points, rows, group, poolName }) {
-  const [ref, cw] = useWidth(640);
+  const [ref, cw] = useWidth(640), [, fontIn] = React.useState(false);
+  // The names are measured: once more when their font has come.
+  React.useEffect(() => { let on = true; document.fonts?.load(NAME_FONT, 'Жa').then(() => on && fontIn(true), () => {}); return () => { on = false; }; }, []);
   const bank = ctx.kind === 'bank', { grid, co, peers } = ctx, off = missingPoints(ctx, points, rows, group);
   const ofOther = points.find(p => p.of != null)?.of, latest = peers.year === grid.ytd ? columnHead(co, peers.year) : t('за {y} год', { y: grid.short[peers.year] });
   const S = points.map(p => ({ ...p, l: t(nameOf(bank, p.k)) }));
   const W = Math.min(640, cw), H = W < 520 ? 380 : 440, P = W < 520 ? 22 : 40, PT = 30, PB = 62, cl = v => Math.max(3, Math.min(97, v));
   const X = v => P + cl(v) / 100 * (W - 2 * P), Y = v => H - PB - cl(v) / 100 * (H - PT - PB);
   const raw = S.map(s => ({ ...s, x: X(s.self), y: Y(s.peer) })), pts = [];
-  raw.forEach(p => { const q = pts.find(o => Math.abs(o.x - p.x) < 9 && Math.abs(o.y - p.y) < 9); if (q) { q.l += ', ' + p.l; if (q.of !== p.of) q.of = null; q.tip += '\n' + tipOf(p); } else pts.push({ ...p, tip: tipOf(p) }); });
-  const NAR = W < 520;
-  if (NAR) pts.forEach(p => { const parts = p.l.split(', '); if (parts.length > 1) p.l = parts[0] + ' +' + (parts.length - 1); });
-  pts.sort((a, b) => a.y - b.y);
-  const boxes = pts.map(p => [p.x - 7, p.y - 7, p.x + 7, p.y + 7]);
-  const hit = b => boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) || b[0] < P + 2 || b[2] > W - P - 2 || b[1] < PT + 2 || b[3] > H - PB - 2;
-  pts.forEach(p => { const w = p.l.length * 6.6 + 4; let best = null;
-    for (const dy of [0, 14, -14, 28, -28, 42]) { for (const side of [1, -1]) { const x0 = side > 0 ? p.x + 10 : p.x - 10 - w, b = [x0, p.y + dy - 9, x0 + w, p.y + dy + 6]; if (!hit(b)) { best = { side, dy, b }; break; } } if (best) break; }
-    if (!best) best = { side: p.x > W / 2 ? -1 : 1, dy: 0, b: [0, 0, 0, 0] };
-    boxes.push(best.b); p.side = best.side; p.ly = p.y + best.dy; });
+  raw.forEach(p => { const q = pts.find(o => Math.abs(o.x - p.x) < 9 && Math.abs(o.y - p.y) < 9); if (q) { q.l += ', ' + p.l; q.keep ||= p.k === 'yiea'; if (q.of !== p.of) q.of = null; q.tip += '\n' + tipOf(p); } else pts.push({ ...p, keep: p.k === 'yiea', tip: tipOf(p) }); });
+  const NAR = W < 520, first = l => { const parts = l.split(', '); return parts.length > 1 ? [`${parts[0]} +${parts.length - 1}`] : []; };
+  // On a phone points that share a place are named by the first of them; elsewhere only where all the names have no room.
+  const texts = l => NAR && first(l).length ? first(l) : [l, ...first(l)];
+  placeNames(pts.map(p => ({ x: p.x, y: p.y, texts: texts(p.l), keep: p.keep })), [P + 2, PT + 2, W - P - 2, H - PB - 2], x => nameWidth(x, NAME_FONT)).forEach((at, i) => { pts[i].at = at; });
   const Q = NAR ? [[t('Выправляется ↘'), W - P, H - PB + 18, 'end', '#a39ae6'], [t('Сильная сторона ↗'), W - P, PT - 10, 'end', 'var(--success)'], [t('↖ Лучше отрасли'), P, PT - 10, 'start', '#d6a35e'], [t('↙ Слабое место'), P, H - PB + 18, 'start', 'var(--danger)']]
     : [[t('Слабее отрасли, но выправляется ↘'), W - P, H - PB + 18, 'end', '#a39ae6'], [t('Сильная сторона ↗'), W - P, PT - 10, 'end', 'var(--success)'], [t('↖ Лучше отрасли, но хуже, чем раньше'), P, PT - 10, 'start', '#d6a35e'], [t('↙ Слабое место'), P, H - PB + 18, 'start', 'var(--danger)']];
   const col = p => p.peer >= 50 && p.self >= 50 ? 'var(--success)' : p.peer < 50 && p.self < 50 ? 'var(--danger)' : p.peer >= 50 ? '#d6a35e' : '#a39ae6';
@@ -207,11 +209,12 @@ function Quad({ ctx, points, rows, group, poolName }) {
         {Q.map(([q, x, y, a, c]) => <text key={q} x={x} y={y} textAnchor={a} style={{ font: '600 12px Inter,sans-serif', fill: c, opacity: .85 }}>{q}</text>)}
         <text x={W / 2} y={H - 10} textAnchor="middle" className="ax">{t('← хуже своей истории · лучше своей истории →')}</text>
         <text transform={`translate(14 ${(PT + H - PB) / 2}) rotate(-90)`} textAnchor="middle" className="ax">{t('← хуже отрасли · лучше отрасли →')}</text>
-        {pts.map(p => <g key={p.l} className="qp" data-of={p.of != null ? grid.short[p.of] : undefined}><title>{p.of != null ? `${p.tip} · ${inYear(grid, p.of)}` : p.tip}</title><circle cx={p.x} cy={p.y} r={p.of != null ? 5 : 6} fill={p.of != null ? 'var(--panel)' : col(p)} stroke={p.of != null ? col(p) : 'var(--panel)'} strokeWidth={p.of != null ? 3 : 2} />
-          {Math.abs(p.ly - p.y) > 1 && <line x1={p.x} y1={p.y} x2={p.x + p.side * 9} y2={p.ly - 3} stroke="var(--border-hover)" />}
-          <text x={p.x + p.side * 10} y={p.ly + 4} textAnchor={p.side > 0 ? 'start' : 'end'} style={{ font: '600 12px Inter,sans-serif', fill: 'var(--text)' }}>{p.l}</text></g>)}
+        {pts.map(p => <g key={p.k} className="qp" data-of={p.of != null ? grid.short[p.of] : undefined}><title>{p.of != null ? `${p.tip} · ${inYear(grid, p.of)}` : p.tip}</title><circle cx={p.x} cy={p.y} r={p.of != null ? 5 : 6} fill={p.of != null ? 'var(--panel)' : col(p)} stroke={p.of != null ? col(p) : 'var(--panel)'} strokeWidth={p.of != null ? 3 : 2} />
+          {p.at && p.at.dy !== 0 && <line x1={p.x} y1={p.y} x2={p.x + p.at.side * 9} y2={p.y + p.at.dy - 3} stroke="var(--border-hover)" />}
+          {p.at && <text x={p.x + p.at.side * 10} y={p.y + p.at.dy + 4} textAnchor={p.at.side > 0 ? 'start' : 'end'} style={{ font: NAME_FONT, fill: 'var(--text)' }}>{p.at.text}</text>}</g>)}
       </svg>
       <div className="qsum">{groups.map(([n, f, c]) => <div key={n} style={{ '--qc': c }}><b>{t(n)} · {raw.filter(f).length}</b><span>{raw.filter(f).map(p => p.of != null ? `${p.l} (${grid.short[p.of]})` : p.l).join(', ') || '—'}</span></div>)}</div></div>}
+    {points.some(p => p.k === 'yiea') && <p className="smallnote" style={{ marginTop: 8 }} data-testid="quad-income">{t('«Процентные доходы» — сколько банк получил с каждых 100 сум процентных активов за год, «Непроц. доходы» — доля остальных доходов в операционном доходе.')}</p>}
     {off.length > 0 && <div className="qoff" data-testid="quad-off"><b>{t('Нет в матрице: {n}', { n: off.reduce((n, [, names]) => n + names.length, 0) })}</b><ul>{off.map(([why, names]) => <li key={why}><b>{names.join(', ')}</b>: {lowered(why)}</li>)}</ul></div>}
     {peers.entry.of != null ? points.length > 0 && <p className="smallnote" style={{ marginTop: 8 }} data-testid="quad-note">{[ofOther != null && t('Точки-кольца — за {y} год: и у компании, и у тех, с кем её сравнивают, потому что за 12 месяцев их не посчитать.', { y: grid.short[ofOther] }), points.some(p => p.of == null) && t('Остальные точки — {d}.', { d: latest })].filter(Boolean).join(' ')}</p>
       : <p className="smallnote" style={{ marginTop: 8 }}>{t('«К себе»: последнее значение ({a}) сравнивается с прошлыми годами компании. «К отрасли»: сравнение по отчётности за {b}.', { a: isFallback(ctx.co, pts[0]?.last) ? columnHead(ctx.co, pts[0].last) : metricPeriod(ctx.co, pts[0] ? pts[0].last : ctx.sel), b: metricPeriod(ctx.co, ctx.peers.year) })}</p>}</div>;
@@ -220,7 +223,7 @@ function Quad({ ctx, points, rows, group, poolName }) {
 function Chord({ ctx, chord, poolName, cfg }) {
   const { grid, peers } = ctx, mode = ctx.ui.ch, bank = ctx.kind === 'bank';
   const [hover, setHover] = React.useState(null);
-  const byPeers = mode !== 'years', N = chord.members.length, s = chord.self ?? -1, metrics = peers.coef?.chord ?? (bank ? 13 : 10);
+  const byPeers = mode !== 'years', N = chord.members.length, s = chord.self ?? -1, metrics = peers.coef?.chord ?? (bank ? 14 : 10);
   const lab = i => byPeers ? ctx.names[chord.members[i]] || chord.members[i] : metricAxis(ctx.co, chord.members[i]), short = x => x.length > 18 ? x.slice(0, 17) + '…' : x;
   const head = <div className="hrow"><div><h3>{t('Круговая матрица: с кем выигрывает, с кем проигрывает')}</h3><p className="sub">{byPeers
     ? t('{name} против {n} ближайших по {size} {who}', { name: ctx.name, n: Math.max(0, N - 1), size: t(cfg.sizeWord), who: t(bank ? 'банков' : poolName === 'аналогов отрасли' ? 'компаний отрасли' : poolName === 'всех предприятий' ? 'предприятий' : poolName) })
