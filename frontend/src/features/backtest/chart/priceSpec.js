@@ -4,12 +4,28 @@ import { of, operandText, series } from "../../../lib/backtest/indicators.js";
 import { intervalMinutes } from "../../../lib/chartIntervals.js";
 import { amount, percent, plain } from "../model/format.js";
 import { levelsOf, panesOf, usedBy } from "./shown.js";
+import { volumeTop } from "./volumeScale.js";
 
 // Told apart on both themes; the average volume is the specification's yellow.
 const LINES = ["#d9a531", "#3f8fe8", "#e0803a", "#a070e0", "#d64f9a"];
 const BAND = "#8a94a6", LONG = "#2aa8a8", AVERAGE = "#d9a531";
 const PANE_COLOR = { rsi: "#a070e0", stk: "#2aa8a8", macd: "#3f8fe8", macds: "#e0803a" };
-export const PANE_HEIGHT = { vol: 84, rsi: 92, macd: 92, stoch: 92 };
+export const PANE_HEIGHT = { vol: 140, rsi: 92, macd: 92, stoch: 92 };
+// Room over the columns for the name and the arrows of those cut; they stand on the lower edge.
+const VOLUME_MARGINS = { top: 0.24, bottom: 0.02 };
+/** On a computer the price and the volume share what the other panes leave: the volume this part, within these heights. */
+const VOLUME_SHARE = { part: 0.42, least: 110, most: 150 };
+const LEAST_PRICE = 176, LEAST_OVER_VOLUME = 150;
+
+/** The least height of the whole chart for these panes: the report under it stays on the screen. */
+export const leastHeight = (panes) => (panes.some(({ key }) => key === "vol") ? LEAST_OVER_VOLUME : LEAST_PRICE) + panes.reduce((sum, { key, height }) => sum + (key === "vol" ? VOLUME_SHARE.least : height), 0);
+
+/** The panes in a chart of `room` pixels. */
+export function panesIn(panes, room) {
+  const free = room - panes.reduce((sum, { key, height }) => sum + (key === "vol" ? 0 : height), 0);
+  const volume = Math.max(VOLUME_SHARE.least, Math.min(VOLUME_SHARE.most, Math.floor(free * VOLUME_SHARE.part)));
+  return panes.map((pane) => (pane.key === "vol" ? { ...pane, height: volume } : pane));
+}
 
 const line = (key, times, values, color, { pane = 0, width = 1.5, dashed = false, last = false, format } = {}) => ({
   key, kind: "line", pane,
@@ -33,10 +49,15 @@ function priceLines({ set, strategy, shown, context }, times, lang) {
 function volumePane({ set, strategy, context, within }, times, pane, lang) {
   const format = customFormat((value) => amount(value, lang), 1);
   const averages = usedBy(strategy).vol.filter(({ id }) => id === "vsma");
+  // One top for the columns and their average: after a giant day the average is high for its whole length.
+  const top = volumeTop(set.bars.map((bar) => bar.volume));
+  const column = (bar, i) => {
+    const tone = bar.close >= bar.open ? 1 : -1, outside = i < within[0] || i > within[1];
+    return { time: times[i], value: bar.volume, color: toneFill(tone, outside ? 0.18 : 0.5), mark: toneFill(tone, outside ? 0.4 : 1) };
+  };
   return [
-    { key: "volume", kind: "histogram", pane, data: set.bars.map((bar, i) => ({ time: times[i], value: bar.volume, color: toneFill(bar.close >= bar.open ? 1 : -1, i < within[0] || i > within[1] ? 0.18 : 0.5) })),
-      options: { priceLineVisible: false, lastValueVisible: false, priceFormat: format }, scale: { scaleMargins: { top: 0.2, bottom: 0 } } },
-    ...(averages.length ? averages : [of("vsma")]).map((operand) => line(`volume:${operand.params.n}`, times, series(set, operand, context), AVERAGE, { pane, format })),
+    { key: "volume", kind: "column", pane, top, data: set.bars.map(column), options: { priceLineVisible: false, lastValueVisible: false, priceFormat: format } },
+    ...(averages.length ? averages : [of("vsma")]).map((operand) => ({ ...line(`volume:${operand.params.n}`, times, series(set, operand, context), AVERAGE, { pane, format }), top })),
   ];
 }
 
@@ -93,7 +114,7 @@ export function priceSpec({ set: own, strategy, shown, trades: made, tradesShown
   const { all, offset } = own, last = offset + own.bars.length - 1, set = { ...own, full: all, bars: all, offset: 0 }, trades = tradesShown ? made : [];
   const times = set.bars.map((bar) => bar.time), inside = times.slice(offset), input = { set, strategy, shown, context, within: [offset, last] };
   const overlays = priceLines(input, times, lang), keys = panesOf(shown);
-  const panes = keys.map((key) => ({ height: PANE_HEIGHT[key], title: copy.indicators[key] }));
+  const panes = keys.map((key) => ({ key, height: PANE_HEIGHT[key], title: copy.indicators[key], ...(key === "vol" ? { margins: VOLUME_MARGINS } : null) }));
   return {
     spec: {
       main: "price", panes, hourly: Boolean(intervalMinutes(set.interval)),

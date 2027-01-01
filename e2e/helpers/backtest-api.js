@@ -116,3 +116,36 @@ export async function openBacktest(page, search = "?t=HMKB", path = "/backtest")
   await page.goto(`${path}${search}`);
   await page.getByTestId("bt-verdict").waitFor();
 }
+
+/**
+ * The volume pane as it is drawn, in CSS pixels: `height` of the pane, `columns` the heights of its
+ * columns from left to right, `arrows` the places of the marks over those that were cut, `top` the
+ * highest point of a column or a mark, from the pane's upper edge.
+ */
+export const volumePane = (page) => page.getByTestId("bt-chart").evaluate((root) => {
+  const panes = [...root.querySelectorAll(".lw-canvas-surface tr")].map((row) => [...row.querySelectorAll("canvas")].find((one) => one.clientWidth > root.clientWidth / 2 && one.clientHeight > 40)).filter(Boolean);
+  const canvas = panes[1], { width, height } = canvas, ratio = height / canvas.clientHeight, { data } = canvas.getContext("2d").getImageData(0, 0, width, height);
+  const columns = [], arrows = [];
+  let top = height, marked = false;
+  for (let x = 0; x < width; x += 1) {
+    let first = null, last = null, mark = false;
+    for (let y = 0; y < height; y += 1) {
+      const i = (y * width + x) * 4, a = data[i + 3];
+      if (a < 30 || ![[47, 197, 132], [238, 106, 96]].some((to) => to.every((v, k) => Math.abs(data[i + k] - v) <= 12))) continue;
+      top = Math.min(top, y);
+      if (a > 240) mark = true;
+      else if (a < 180) { first ??= y; last = y; }
+    }
+    // The line of the average may cross a mark: its two sides are one.
+    if (mark && !marked && !(x / ratio - arrows.at(-1) < 6)) arrows.push(x / ratio + 3);
+    marked = mark;
+    if (last != null) columns.push((last - first + 1) / ratio);
+  }
+  return { height: canvas.clientHeight, columns, arrows, top: top / ratio, left: canvas.getBoundingClientRect().left, y: canvas.getBoundingClientRect().top };
+});
+/** A share whose days are alike but for two block deals of two hundred usual days, by their places in the last year. */
+export function withGiants(places = [60, 100]) {
+  const first = DAYS.length - 250, days = DAYS, giants = places.map((place) => first + place);
+  const { candles } = historyOf(walk(days.length, 11).map((row, i) => [...row, giants.includes(i) ? 4e7 : Math.trunc(2e5 * (1.15 + .8 * Math.sin(i * 1.7) * Math.cos(i * .31)))]), { days });
+  return { HMKB: { candles } };
+}

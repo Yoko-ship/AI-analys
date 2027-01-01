@@ -17,7 +17,8 @@ test("a drawing stays on its candles after a zoom, another period and a reload; 
   const before = await stored(page, "HMKB");
   expect(before[0].tool).toBe("trend");
   await expect(page.locator(".bt-stage").getByTestId("draw-cursor"), "the tool is put away once drawn").toHaveAttribute("aria-pressed", "true");
-  await page.mouse.click(box.x + 285, box.y + 85);
+  // The magnet has taken the first end down to its candle: the middle of the line is lower than between the presses.
+  await page.mouse.click(box.x + 285, box.y + 92);
   await expect(page.locator(".bt-stage .cdt-color")).toHaveCount(8);
   await page.locator(".bt-stage .cdt-color").nth(3).click();
   await expect.poll(() => stored(page, "HMKB").then(([item]) => item.color)).toBe("#e5605a");

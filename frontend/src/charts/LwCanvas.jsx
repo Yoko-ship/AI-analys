@@ -11,6 +11,7 @@ import {
 } from "./lwCore.js";
 import { FADE_MS, PANE_MS, ZOOM_MS, appear, easeOut, isStill, play } from "./motion.js";
 import { drawingLayer } from "./drawingGestures.js";
+import { CutColumns } from "./cutColumns.js";
 import { MarkerLabelsPrimitive } from "./markerLabels.js";
 import { chartDay, chartTick } from "../lib/dayMonth.js";
 import "./lwCanvas.css";
@@ -22,6 +23,8 @@ const KINDS = {
   candle: CandlestickSeries, bar: BarSeries, histogram: HistogramSeries,
 };
 
+// Over an indicator there is room for its name.
+const PANE_MARGINS = { top: 0.2, bottom: 0.08 };
 // Fewer bars than this and a zoomed view stops being a chart.
 const MIN_VISIBLE_BARS = 12;
 const TO_LAST_MS = 600;
@@ -41,8 +44,10 @@ const LINES = new Set(["line", "area", "baseline"]);
  *   series: [{ key, kind, pane, data, options, markers, glyphs, segments, boxes, lines, scale }],
  *   (`spreadLabels`: the texts of `markers` keep off one another, markerLabels.js; an object
  *   there is the look of them, { outlined, most }),
+ *   (`top`: a function of the visible logical range that gives the top of the scale, from zero, or
+ *   null for the library's own; kind "column" cuts and marks what is above it, cutColumns.js),
  *   main: key of the series the crosshair, clicks and the visible range read,
- *   panes: [{ key, height, title }] for panes 1…n (pane 0 takes the rest),
+ *   panes: [{ key, height, title, margins }] for panes 1…n (pane 0 takes the rest; `margins` of its scale, instead of the usual),
  *   (a `paneTitles` prop, one entry per sub-pane, overrides a title in place —
  *   for a heading that follows the view, which must not rebuild the series),
  *   hourly: the axis carries hours,
@@ -793,7 +798,12 @@ export default function LwCanvas({
     const live = { series: new Map(), detach: [], titles: [] };
     spec.series.forEach((item) => {
       if (!item.data?.length) return;
-      const api = chart.addSeries(KINDS[item.kind], item.options || {}, item.pane || 0);
+      const options = item.top ? { ...item.options, autoscaleInfoProvider: (own) => {
+        const top = item.top(ts.getVisibleLogicalRange());
+        return top > 0 ? { priceRange: { minValue: 0, maxValue: top } } : own();
+      } } : item.options || {};
+      const api = item.kind === "column" ? chart.addCustomSeries(new CutColumns((spec.panes?.[item.pane - 1]?.margins || PANE_MARGINS).top), options, item.pane || 0)
+        : chart.addSeries(KINDS[item.kind], options, item.pane || 0);
       api.setData(item.data);
       live.series.set(item.key, api);
       if (item.markers?.length) {
@@ -844,9 +854,8 @@ export default function LwCanvas({
     });
     liveRef.current = live;
     // A new pane is made with the options last given to a right scale, so each is told its own, the price last.
-    // The room above an indicator is for its name.
     const paneScales = chart.panes().slice(1).map((_, i) => chart.priceScale("right", i + 1));
-    paneScales.forEach((scale) => scale.applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: { top: 0.2, bottom: 0.08 } }));
+    paneScales.forEach((scale, i) => scale.applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: spec.panes?.[i]?.margins || PANE_MARGINS }));
     if (paneScales.length) chart.priceScale("right").applyOptions({ scaleMargins: spec.series.find((item) => item.key === spec.main)?.scale?.scaleMargins || { top: 0.08, bottom: 0.08 } });
     chart.priceScale("right").applyOptions({ mode: log ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal });
     boxRef.current.dataset.scales = chart.panes().map((_, i) => (chart.priceScale("right", i).options().mode === PriceScaleMode.Logarithmic ? "log" : "normal")).join(",");

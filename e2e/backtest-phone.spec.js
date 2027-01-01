@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { backtestApi, openBacktest, openSettings, openStrategies, pickTemplate } from "./helpers/backtest-api.js";
+import { backtestApi, openBacktest, openSettings, openStrategies, pickTemplate, volumePane, withGiants } from "./helpers/backtest-api.js";
 
 const sheet = (page) => page.locator(".bt-sheet");
 const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -137,6 +137,19 @@ test.describe("on a phone", () => {
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     });
   }
+
+  test("the columns of volume are tall enough to read, and the price keeps its room", async ({ page }) => {
+    await backtestApi(page, { histories: withGiants() });
+    await openBacktest(page, "?t=HMKB&s=bh&per=1y");
+    await page.waitForTimeout(500);
+    const pane = await volumePane(page), sorted = [...pane.columns].sort((a, b) => a - b);
+    expect(sorted[sorted.length >> 1], "a usual day").toBeGreaterThanOrEqual(20);
+    expect(pane.height).toBeGreaterThanOrEqual(120);
+    expect(pane.arrows).toHaveLength(2);
+    const chart = await page.getByTestId("bt-chart").boundingBox();
+    expect(pane.y - chart.y, "the price").toBeGreaterThanOrEqual(260);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
 
   test("a finger moves the page over the chart up and down", async ({ page }) => {
     await backtestApi(page);

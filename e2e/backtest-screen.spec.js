@@ -2,7 +2,7 @@ import { textContrast } from "./helpers/contrast.js";
 import { expect, test } from "@playwright/test";
 import { historyOf, walk, weekdays } from "../tests/backtest-history.js";
 import { selectLanguage } from "./language-control.js";
-import { backtestApi, openBacktest, openSettings as openSection, openStrategies, pickTemplate, plain } from "./helpers/backtest-api.js";
+import { backtestApi, openBacktest, openSettings as openSection, openStrategies, pickTemplate, plain, volumePane, withGiants } from "./helpers/backtest-api.js";
 
 const section = (page, id) => page.locator(`[data-section="${id}"]`);
 const verdict = async (page) => plain(await page.getByTestId("bt-verdict").innerText());
@@ -505,3 +505,27 @@ test("a security is found by its Russian name, and its official one is written s
   await expect(page.locator(".bt-option small").first()).toContainText("Toshkent GAZ Ballon");
   await expect(page.locator(".bt-option").first(), "the backtest itself says what is missing").not.toHaveAttribute("aria-disabled");
 });
+
+for (const theme of ["light", "dark"]) {
+  test(`two giant days leave the other columns of volume their height (${theme})`, async ({ page }) => {
+    await backtestApi(page, { theme, histories: withGiants() });
+    await openBacktest(page, "?t=HMKB&s=bh&per=1y");
+    await page.waitForTimeout(700);
+    const pane = await volumePane(page), sorted = [...pane.columns].sort((a, b) => a - b);
+    expect(sorted[sorted.length >> 1], "a usual day").toBeGreaterThanOrEqual(20);
+    expect(pane.height).toBeGreaterThanOrEqual(95);
+    expect(pane.arrows, "the two that were cut are marked").toHaveLength(2);
+    expect(pane.top, "nothing runs into the name of the pane").toBeGreaterThanOrEqual(15);
+    // A higher window gives the volume more.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: size.width, height: 1100 });
+    await expect.poll(async () => (await volumePane(page)).height).toBeGreaterThanOrEqual(125);
+    await page.setViewportSize(size);
+    await expect.poll(async () => (await volumePane(page)).height).toBe(pane.height);
+    await page.mouse.move(pane.left + pane.arrows[0], pane.y + 80, { steps: 3 });
+    await expect(page.getByTestId("bt-values"), "the figure is the true one").toContainText(/40\sмлн/);
+    // Without the giants in view there is nothing to cut.
+    for (let i = 0; i < 6; i += 1) { await page.mouse.move(pane.left + pane.columns.length - 200 - i, pane.y - 100); await page.mouse.wheel(0, -400); await page.waitForTimeout(120); }
+    await expect.poll(async () => (await volumePane(page)).arrows.length).toBe(0);
+  });
+}

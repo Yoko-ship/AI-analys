@@ -12,7 +12,7 @@ import { eventsOn } from "../model/events.js";
 import { Bounds } from "./Bounds.jsx";
 import { useSharedCursor } from "./cursor.js";
 import { EventBadges } from "./EventBadges.jsx";
-import { priceSpec } from "./priceSpec.js";
+import { leastHeight, panesIn, priceSpec } from "./priceSpec.js";
 import { shownNow } from "./shown.js";
 
 /** The eight colours of §6е and the keys of its tools, for the shared drawing tools. */
@@ -23,8 +23,6 @@ const isoTime = (time, minutes) => new Date(time * 1000).toISOString().slice(0, 
 
 /** Around a trade picked: this many candles at least, or so many times its own length. */
 const TRADE_VIEW = { least: 34, times: 2.2 };
-// The candles keep this much whatever is under them.
-const LEAST_PRICE = 176;
 // The history before and after the test that is in view beside it.
 const BESIDE = 0.03;
 
@@ -84,6 +82,8 @@ export function PriceChart({ onZoom, resetToken, onReset, drawing, controls }) {
 
   const [fit, room] = useHeight(!phone);
   const height = phone ? 300 + panesHeight : room;
+  // Another height of the chart is not another calculation.
+  const sized = React.useMemo(() => (phone || !room ? spec : { ...spec, panes: panesIn(spec.panes, room) }), [spec, phone, room]);
   const explore = React.useMemo(() => ({ wheel: "hover", onDefault: onReset, controls }), [onReset, controls]);
   const view = React.useMemo(() => {
     const beside = Math.max(2, Math.ceil(count * BESIDE)), end = offset + count - 1;
@@ -95,11 +95,11 @@ export function PriceChart({ onZoom, resetToken, onReset, drawing, controls }) {
         {trades.length > 0 && <button type="button" className="bt-eye" aria-pressed={tradesShown} onClick={() => setTradesShown(!tradesShown)} data-testid="bt-trades-shown"><Icon name={tradesShown ? "eye" : "eye-off"} size={15} />{copy.report.trades}</button>}
         {legend.length > 0 && <ul className="bt-legend">{legend.map(({ name, color }) => <li key={name}><i style={{ background: color }} />{name}</li>)}</ul>}
       </div>}
-      <div className={`bt-chart-fit ${phone ? "is-phone" : ""}`} ref={fit} style={panesHeight && !phone ? { minHeight: `${LEAST_PRICE + panesHeight}px` } : undefined}>
+      <div className={`bt-chart-fit ${phone ? "is-phone" : ""}`} ref={fit} style={panesHeight && !phone ? { minHeight: `${leastHeight(spec.panes)}px` } : undefined}>
         <div className={`bt-stage cdt-frame ${phone ? "is-compact" : ""}`} ref={drawings.rootRef} {...drawings.attributes}>
           {drawing && <ChartDrawingTools drawings={drawings} compact={phone} lang={lang} shortcuts={DRAWING_KEYS} />}
           <div className="cdt-stage" ref={stage} data-testid="bt-chart" data-markers={spec.series[0].markers.length} data-boxes={spec.series[0].boxes.length} data-selected={selected ? trade + 1 : undefined} onKeyDownCapture={onArrow}>
-            {height && <LwCanvas spec={spec} height={height} lang={lang} viewKey={viewKey} initialView={view} resetToken={resetToken} focus={focus} explore={explore} drawing={drawings.canvas} pan={!drawings.state.tool}
+            {height && <LwCanvas spec={sized} height={height} lang={lang} viewKey={viewKey} initialView={view} resetToken={resetToken} focus={focus} explore={explore} drawing={drawings.canvas} pan={!drawings.state.tool}
               aria-label={copy.chart.label(state.ticker)} cursor={crosshair} onHover={(point) => cursor.set(point ? point.time : null, "price")} onRange={onRange} onClick={pressed}
               overlay={(layout) => <><Bounds layout={layout} />{events.length > 0 && <EventBadges events={events} layout={layout} logo={!panesHeight} />}</>} />}
             <DrawingStatus drawings={drawings} lang={lang} colors={DRAWING_COLORS} />
