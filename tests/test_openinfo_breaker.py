@@ -36,6 +36,25 @@ def test_an_answer_in_between_resets_the_streak(state) -> None:
     assert not h.paused_until()
 
 
+def test_a_wrong_key_on_the_keyed_host_does_not_pause_the_collectors(state) -> None:
+    keyed = "https://reports-api-v2.openinfo.uz/v1/organizations"
+    for _ in range(h.BLOCK_STREAK * 2):
+        h._record(403, keyed)
+        h._record(401, keyed)
+    assert not h.paused_until()
+    # Nor does it hide a real block: new-api's own refusals still add up around it.
+    for _ in range(h.BLOCK_STREAK):
+        h._record(401, keyed)
+        h._record(403, "https://new-api.openinfo.uz/x")
+    assert h.paused_until()
+
+
+def test_too_many_requests_on_the_keyed_host_still_pauses(state) -> None:
+    for _ in range(h.BLOCK_STREAK):
+        h._record(429, "https://reports-api-v2.openinfo.uz/v1/organizations")
+    assert h.paused_until()
+
+
 def test_requests_are_counted_per_day(state) -> None:
     for _ in range(3):
         h._record(200, "https://new-api.openinfo.uz/x")

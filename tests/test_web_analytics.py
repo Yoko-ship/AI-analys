@@ -290,6 +290,26 @@ def test_channels():
     assert wa.channel_for("", "partner") == "campaign"
 
 
+def test_links_opened_inside_the_meta_apps_are_social():
+    for host in ("l.instagram.com", "l.facebook.com", "lm.facebook.com", "m.facebook.com"):
+        assert wa.channel_for(host) == "social", host
+    for host in ("mail.google.com", "myfacebook.com", "notinstagram.uz"):
+        assert wa.channel_for(host) == "referral", host
+
+
+def test_a_post_tagged_organic_is_its_network_not_a_search_engine():
+    """The content plan tags its links utm_source=instagram&utm_medium=organic."""
+    for source in ("instagram", "facebook", "ig", "fb", "instagram.com", "Instagram"):
+        assert wa.channel_for("", source, "organic") == "social", source
+        assert wa.channel_for("", source) == "social", source
+        assert wa.channel_for("", source, "paid") == "ads", source
+    assert wa.channel_for("", "telegram", "organic") == "telegram"
+    for source in ("google", "yandex"):
+        assert wa.channel_for("", source, "organic") == "search"
+    assert wa.channel_for("", "", "organic") == "search"
+    assert wa.channel_for("", "partner", "organic") == "search"
+
+
 def test_record_stores_place_tags_reading_and_team(monkeypatch):
     monkeypatch.setattr(wa, "DATABASE_URL", "postgresql://test")
     monkeypatch.setattr(wa, "_ensure_flusher", lambda: None)
@@ -328,3 +348,35 @@ def test_control_beacons_accept_only_named_controls_and_safe_context():
     assert wa.sanitize_payload({**payload, 'path': '/admin/users'}) is None
     for dest in ('https://other.test/private', '//other.test', '/profile/private@example.test'):
         assert wa.sanitize_payload({**payload, 'dest': dest})['target_path'] is None
+
+
+# ── whole weeks by source ───────────────────────────────────────────────────
+
+def test_week_traffic_keeps_adverts_apart_and_an_unmeasured_week_empty(monkeypatch):
+    from contextlib import nullcontext
+    from datetime import date, timedelta
+    from types import SimpleNamespace
+    week = date(2027, 1, 4)
+
+    def visits(day, source, medium, count, own=False, host=""):
+        return {"day": week + timedelta(days=day), "host": host, "utm_source": source, "utm_medium": medium, "own": own, "visits": count}
+    answers = iter([
+        [{"day": week, "visitors": 10}, {"day": week + timedelta(days=6), "visitors": 15}],
+        [visits(0, "instagram", "organic", 5, own=True), visits(0, "ig", "social", 1), visits(1, None, None, 2, host="l.facebook.com"),
+         visits(1, "facebook", "paid", 7, own=True), visits(6, "telegram", "paid", 3, own=True), visits(6, "telegram", "organic", 4, own=True),
+         visits(6, "google", "organic", 6), visits(6, None, None, 8)]])
+    conn = SimpleNamespace(execute=lambda *args: SimpleNamespace(fetchall=lambda: next(answers)))
+    monkeypatch.setattr(wa, "DATABASE_URL", "postgresql://test")
+    monkeypatch.setattr(wa, "_conn", lambda: nullcontext(conn))
+    monkeypatch.setattr(wa, "_scope", lambda conn: [])
+    answer = wa.week_traffic([week, week - timedelta(days=7)])
+    assert answer[week - timedelta(days=7)] is None
+    assert answer[week] == {"visits": 36, "from_posts": 19, "dau": 12.5, "days": 2, "sources": {
+        "instagram": 6, "facebook": 2, "ads": 10, "telegram": 4, "search": 6, "direct": 8}}
+
+
+def test_without_a_database_post_visits_are_unknown(monkeypatch):
+    from datetime import date
+    monkeypatch.setattr(wa, "DATABASE_URL", "")
+    assert wa.campaign_visits("smm-", date(2027, 1, 4)) is None
+    assert wa.week_traffic([date(2027, 1, 4)]) == {date(2027, 1, 4): None}

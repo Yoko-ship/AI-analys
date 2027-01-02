@@ -300,7 +300,8 @@ async def api_admin_source(_: None = Depends(auth_access._admin_gate)) -> dict[s
     latest = {str(t).upper(): (int(r["year"]), int(r.get("quarter") or 0))
               for t, r in (financials or {}).items()
               if isinstance(r, dict) and r.get("year") is not None}
-    steps = [r for r in (probe.get("results") or []) if r.get("name") != "egress_ip"]
+    steps = [r for r in (probe.get("results") or []) if r.get("name") not in {"egress_ip", "reports_api_key"}]
+    key = next((r for r in (probe.get("results") or []) if r.get("name") == "reports_api_key"), {})
     return http._json_safe({
         "ok": True,
         "calendar": admin_data.disclosure_calendar(latest),
@@ -314,6 +315,9 @@ async def api_admin_source(_: None = Depends(auth_access._admin_gate)) -> dict[s
                        "elapsed_ms": s.get("elapsed_ms"),
                        "status_code": s.get("status_code"),
                        "error": s.get("error")} for s in steps],
+            # A key is configured, refused or unproven; "ok: false" would blur the three.
+            "reports_api": {field: key.get(field) for field in
+                            ("configured", "accepted", "status_code", "note", "paths")},
         },
     })
 

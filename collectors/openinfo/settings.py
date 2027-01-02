@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from db import APP_DATA_DIR as _APP_DATA_DIR
+from openinfo_http import KEYED_HOST
 from pathlib import Path
 import logging
 import os
@@ -11,6 +12,10 @@ logger = logging.getLogger(__name__)
 
 
 OPENINFO_API_BASE = "https://new-api.openinfo.uz/api/v2"
+
+
+# The service that needs OPENINFO_API_KEY; only collectors/openinfo/reports_api.py talks to it.
+REPORTS_API_BASE = f"https://{KEYED_HOST}"
 
 
 OPENINFO_WEB_BASE = "https://openinfo.uz"

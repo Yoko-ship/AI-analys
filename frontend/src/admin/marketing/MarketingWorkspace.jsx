@@ -5,6 +5,7 @@ import { GoalSection } from './GoalSection.jsx';
 import { SettingsSection } from './SettingsSection.jsx';
 import { SourcesSection } from './SourcesSection.jsx';
 import { ContentSection } from './ContentSection.jsx';
+import { ContentPlanSection } from './ContentPlanSection.jsx';
 import { WorkflowSection } from './WorkflowSection.jsx';
 import { ReportsSection } from './ReportsSection.jsx';
 import { ExperimentsSection } from './ExperimentsSection.jsx';
@@ -15,7 +16,7 @@ import { TelegramNews } from './TelegramNews.jsx';
 import { VideoStudio } from './VideoStudio.jsx';
 import './marketing.css';
 
-const tabs = [['overview', 'Обзор команды'], ['videos', 'Видеостудия'], ['goal', 'Цель и стратегия'], ['sources', 'Источники'], ['content', 'Контент и очередь'], ['workflow', 'Рабочий цикл'], ['experiments', 'Эксперименты'], ['reports', 'Отчёты'], ['settings', 'Настройки']];
+const tabs = [['overview', 'Обзор команды'], ['videos', 'Видеостудия'], ['goal', 'Цель и стратегия'], ['sources', 'Источники'], ['plan', 'Контент-план'], ['content', 'Контент и очередь'], ['workflow', 'Рабочий цикл'], ['experiments', 'Эксперименты'], ['reports', 'Отчёты'], ['settings', 'Настройки']];
 
 export default function MarketingWorkspace({ apiFetch }) {
   const { data, error, notice, busy, sync, request, readFile, downloadFile } = useMarketing(apiFetch);
@@ -78,6 +79,7 @@ export default function MarketingWorkspace({ apiFetch }) {
     {tab === 'settings' && <SettingsSection {...props} />}
     {tab === 'sources' && <SourcesSection {...props} />}
     {tab === 'content' && <ContentSection {...props} />}
+    {tab === 'plan' && <ContentPlanSection {...props} />}
     {tab === 'videos' && <VideoStudio {...props} />}
     {tab === 'workflow' && <WorkflowSection {...props} />}
     {tab === 'reports' && <ReportsSection {...props} />}

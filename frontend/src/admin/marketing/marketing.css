@@ -139,3 +139,25 @@
 .mkt-video-step-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 50%; font-size: .75rem; }
 .mkt-video-steps li[aria-current="step"] .mkt-video-step-mark { border-color: var(--accent); background: var(--accent-soft); }
 @media (max-width: 600px) { .mkt-video-steps { display: flex; flex-wrap: wrap; gap: .5rem .8rem; } }
+.mkt-dialog .mkt-primary { background: #b3df80; color: #17251d; border-color: #b3df80; font-weight: 700; }
+.mkt-plan-figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .7rem; align-items: end; }
+.mkt-field input:disabled { opacity: .55; }
+.mkt-plan-table th[scope="row"] { font-weight: 600; min-width: 200px; overflow-wrap: break-word; }
+.mkt-plan-table small { display: block; color: var(--muted); font-weight: 400; margin-top: .2rem; }
+.mkt-plan-table .mkt-plan-missing { color: var(--text); text-decoration: underline dotted; }
+.mkt-plan-table .mkt-actions { flex-wrap: nowrap; }
+.mkt-plan-table td, .mkt-week-table td { font-variant-numeric: tabular-nums; vertical-align: top; }
+.mkt-verdict { display: inline-block; padding: .15rem .5rem; border: 1px solid var(--border); border-radius: 7px; font-size: .8rem; white-space: nowrap; }
+.mkt-verdict-success { background: #e3f2df; color: #205929; border-color: #9cc396; }
+.mkt-verdict-weak { background: #fff0dd; color: #7c3b0b; border-color: #dfad76; }
+@media (max-width: 700px) {
+  .mkt-plan-table thead { display: none; }
+  .mkt-plan-table, .mkt-plan-table tbody, .mkt-plan-table tr, .mkt-plan-table td, .mkt-plan-table th { display: block; }
+  .mkt-plan-table tr { padding: .8rem 0; border-bottom: 1px solid var(--border); }
+  .mkt-table-wrap .mkt-plan-table th, .mkt-table-wrap .mkt-plan-table td { border: 0; padding: .25rem 0; }
+  .mkt-plan-table td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .mkt-content-plan .mkt-filter { flex: 1 1 100%; }
+  .mkt-content-plan .mkt-filter select { flex: 1; }
+}
+.mkt-table-wrap .mkt-week-table th, .mkt-table-wrap .mkt-week-table td { overflow-wrap: normal; }
+@media (max-width: 440px) { .mkt-table-wrap .mkt-week-table th, .mkt-table-wrap .mkt-week-table td { padding-inline: .3rem; } }

@@ -439,3 +439,33 @@ def test_return_rate_distinguishes_unmeasured_pending_and_zero(retention_traffic
     assert result['return_rate'] == 0 and result['eligible_visitors'] == 1
     assert result['history_since'] == '2026-10-24' and not result['history_complete']
     assert next(r for r in result['cohorts'] if r['day'] == '2026-10-23')['observed'] is False
+
+
+def test_post_tags_and_whole_weeks_count_visits_by_their_first_page(traffic):
+    from datetime import date, datetime, timedelta
+
+    week = date(2026, 12, 21)                                              # a Monday
+
+    def at(vid, day, hour=12, sid=None, minute=0, **tags):
+        traffic(vid, "/market", "market", "198.51.100.1", **tags)
+        row = list(wa._buffer[-1])
+        row[0] = datetime(day.year, day.month, day.day, hour, minute, tzinfo=wa.TASHKENT)
+        row[2] = sid or f"session{vid}{day:%m%d}"
+        wa._buffer[-1] = tuple(row)
+    post = {"us": "instagram", "um": "organic", "uc": "smm-aaaaaaaaaa"}
+    at("visitorPST1", week, **post)
+    at("visitorPST1", week, minute=5)                                      # the same visit's second page
+    at("visitorPST2", week + timedelta(days=6), hour=23, **post)
+    at("visitorPST3", week + timedelta(days=6), us="facebook", um="paid", uc="smm-bbbbbbbbbb")
+    at("visitorPST4", week + timedelta(days=6), hour=23, minute=58, sid="midnight1", us="telegram", um="organic", uc="other")
+    at("visitorPST4", week + timedelta(days=7), hour=0, minute=3, sid="midnight1", **post)   # began the evening before
+    at("visitorADM1", week, **post)                                        # the team is not the audience
+    assert wa.flush() == 7
+    assert wa.campaign_visits("smm-", week) == {
+        "smm-aaaaaaaaaa": {"2026-12-21": 1, "2026-12-27": 1}, "smm-bbbbbbbbbb": {"2026-12-27": 1}}
+    assert wa.campaign_visits("smm-", week + timedelta(days=1))["smm-aaaaaaaaaa"] == {"2026-12-27": 1}
+    quiet = week - timedelta(days=7)
+    answer = wa.week_traffic([week, quiet])
+    assert answer[quiet] is None
+    assert answer[week] == {"visits": 4, "sources": {"instagram": 2, "ads": 1, "telegram": 1}, "from_posts": 3,
+                            "dau": 2.0, "days": 2}

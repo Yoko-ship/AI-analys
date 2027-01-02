@@ -1,4 +1,5 @@
 const messages = {
+  'This record changed. Reload before saving.': 'Запись изменилась в другом окне. Закройте форму, обновите страницу и внесите правку ещё раз.',
   'Invalid request fields.': 'Проверьте поля формы: обязательные значения, даты и условия сравнения.',
   'CMO report: A proposal references missing or repeated input identifiers': 'Отчёт CMO: предложение ссылается на отсутствующие или повторяющиеся показатели, гипотезы либо шаги плана.',
   'CMO report: An accepted result needs decisions and a concrete next test': 'Отчёт CMO: для принятого результата нужны конкретные решения и следующий проверяемый тест.',

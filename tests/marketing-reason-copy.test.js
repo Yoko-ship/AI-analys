@@ -12,6 +12,10 @@ test('combined validation reasons preserve and translate a known message contain
   assert.doesNotMatch(result, /An occasion|use an exact/);
 });
 
+test('a stale form is explained in Russian', () => {
+  assert.match(reasonText('This record changed. Reload before saving.'), /^Запись изменилась/);
+});
+
 test('source-bound item prefixes also retain a compound known reason', () => {
   const result = reasonText(`Calendar item 2: ${occasion}; ${media}`);
   assert.match(result, /^Пункт календаря 2: Повод не подтверждает расписание биржи/);

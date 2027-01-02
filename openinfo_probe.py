@@ -3,7 +3,7 @@
 Answers, from whatever host it runs on, exactly which openinfo endpoint classes
 are reachable — the same ones the collector uses (autofill, org list,
 accounting-report lists, financial indicators, dividend calendar, Excel export,
-web host). Run it on the API deployment to see what its egress IP can reach,
+web host), and whether the keyed service accepts OPENINFO_API_KEY. Run it on the API deployment to see what its egress IP can reach,
 or locally to compare.
 
 Usable three ways:
@@ -22,7 +22,8 @@ from typing import Any, Callable
 
 import requests
 
-from collectors.openinfo.settings import OPENINFO_API_BASE, OPENINFO_WEB_BASE
+from collectors.openinfo import reports_api
+from collectors.openinfo.settings import OPENINFO_API_BASE, OPENINFO_WEB_BASE, REPORTS_API_BASE
 from openinfo_collector import OPENINFO_PROXY, VERIFY_SSL
 from collectors.openinfo.transport import _make_session
 
@@ -163,7 +164,12 @@ def run_probe(search: str = "Hamkorbank", org_id: str | None = None) -> dict[str
 
     step("web_home", OPENINFO_WEB_BASE, lambda: _get_head(session, f"{OPENINFO_WEB_BASE}/"))
 
-    checked = [r for r in results if r["name"] != "egress_ip"]
+    # No key is a setting we have not made, not a failure to reach openinfo.
+    key_step = _run_step("reports_api_key", REPORTS_API_BASE, reports_api.check_key)
+    key_step["ok"] = key_step.get("accepted") == "yes" if key_step.get("configured", True) else None
+    results.append(key_step)
+
+    checked = [r for r in results if r["name"] != "egress_ip" and r["ok"] is not None]
     reachable = [r for r in checked if r["ok"]]
     failed = [r for r in checked if not r["ok"]]
     if not failed:

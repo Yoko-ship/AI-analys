@@ -9352,5 +9352,181 @@
       "_require_reader",
       "_require_user"
     ]
+  },
+  {
+    "path": "/api/admin/ai-marketing/content-plan",
+    "methods": [
+      "GET"
+    ],
+    "name": "read_content_plan",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/admin/ai-marketing/content-plan/preview",
+    "methods": [
+      "POST"
+    ],
+    "name": "preview_content_plan",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/admin/ai-marketing/content-plan/import",
+    "methods": [
+      "POST"
+    ],
+    "name": "import_content_plan",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/admin/ai-marketing/content-plan/posts",
+    "methods": [
+      "POST"
+    ],
+    "name": "create_content_post",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/admin/ai-marketing/content-plan/posts/{post_id}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "save_content_post",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/admin/ai-marketing/content-plan/week",
+    "methods": [
+      "GET"
+    ],
+    "name": "read_content_week",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/admin/ai-marketing/content-plan/week/{start}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "save_content_subscribers",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/admin/ai-marketing/content-plan/targets/{month}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "save_content_targets",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/ai-marketing/content-plan",
+    "methods": [
+      "GET"
+    ],
+    "name": "read_content_plan__v2",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/ai-marketing/content-plan/preview",
+    "methods": [
+      "POST"
+    ],
+    "name": "preview_content_plan__v2",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/ai-marketing/content-plan/import",
+    "methods": [
+      "POST"
+    ],
+    "name": "import_content_plan__v2",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/ai-marketing/content-plan/posts",
+    "methods": [
+      "POST"
+    ],
+    "name": "create_content_post__v2",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/ai-marketing/content-plan/posts/{post_id}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "save_content_post__v2",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/ai-marketing/content-plan/week",
+    "methods": [
+      "GET"
+    ],
+    "name": "read_content_week__v2",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/ai-marketing/content-plan/week/{start}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "save_content_subscribers__v2",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
+  },
+  {
+    "path": "/api/v2/admin/ai-marketing/content-plan/targets/{month}",
+    "methods": [
+      "PUT"
+    ],
+    "name": "save_content_targets__v2",
+    "dependencies": [
+      "_control_gate",
+      "owner_gate"
+    ]
   }
 ]

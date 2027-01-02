@@ -6,7 +6,7 @@ from fastapi.responses import Response
 from pydantic import Field, ValidationError
 
 from admin_control.api import ControlRoute, reply
-from . import agents, catalog, channels, content, delivery, experiments, founder, goals, incidents, media, model_runtime, permissions, production, publishing, reports, reports_api, sources, store as s
+from . import agents, catalog, channels, content, delivery, experiments, founder, goals, incidents, media, model_runtime, permissions, plan_api, production, publishing, reports, reports_api, sources, store as s
 from .errors import MarketingError, require_owner
 from .models import Account, Candidate, ChartRef, Evidence, Goal, Input, PublicationSchedule, Strategy
 from .production_models import ProductionBrief
@@ -623,3 +623,4 @@ def revoke_founder_fact(request: Request, fact_id: str, body: Version):
 
 
 router.include_router(reports_api.router)
+router.include_router(plan_api.router)

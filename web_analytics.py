@@ -35,7 +35,7 @@ from analytics_controls import CONTROLS, public_path
 import re
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -242,7 +242,11 @@ def classify_referrer(referrer: str, own_hosts: tuple[str, ...] = ()) -> str:
         return "internal"
     if any(host == h or host.endswith("." + h.rstrip(".")) or host.startswith(h) for h in _SEARCH_HOSTS):
         return "search"
-    if any(host == h or host.endswith("." + h.rstrip(".")) or host.startswith(h) for h in _SOCIAL_HOSTS):
+    # Meta's apps open links through l.instagram.com and lm.facebook.com, so a
+    # network's name also counts behind a subdomain. Not for search engines:
+    # mail.google.com is not a search.
+    if any(host == h or host.endswith("." + h.rstrip(".")) or host.startswith(h) or (h.endswith(".") and f".{h}" in host)
+           for h in _SOCIAL_HOSTS):
         return "social"
     return "referral"
 
@@ -667,6 +671,12 @@ _TELEGRAM_HOSTS = ("t.me", "telegram.me", "telegram.org", "web.telegram.org")
 _PAID_MEDIUMS = {"cpc", "ppc", "paid", "ads", "banner", "display"}
 
 
+def _is_social_source(source: str) -> bool:
+    """A network named by its site («instagram.com»), its name or Meta's short tag."""
+    return source in {"ig", "fb"} or any(classify_referrer(f"https://{name}/") == "social"
+                                         for name in (source, f"{source}.com"))
+
+
 def channel_for(host: str, utm_source: str | None = None, utm_medium: str | None = None) -> str:
     """telegram / search / social / ads / email / campaign / referral / direct.
 
@@ -684,10 +694,14 @@ def channel_for(host: str, utm_source: str | None = None, utm_medium: str | None
             return "ads"
         if medium == "email" or "mail" in source:
             return "email"
-        if any(s in source for s in ("google", "yandex", "bing")) or medium == "organic":
+        if any(s in source for s in ("google", "yandex", "bing")):
             return "search"
-        if medium == "social" or classify_referrer(f"https://{source}/") == "social":
+        # Before "organic": our own posts are tagged instagram/organic, and that
+        # is the network they were posted on, not a search engine.
+        if medium == "social" or _is_social_source(source):
             return "social"
+        if medium == "organic":
+            return "search"
         return "campaign"
     host = referrer_host(f"https://{host}/") if host else ""
     if not host or any(host == h or host.endswith("." + h) for h in _OWN_HOSTS):
@@ -701,6 +715,95 @@ def channel_for(host: str, utm_source: str | None = None, utm_medium: str | None
         return "search"
     kind = classify_referrer(f"https://{host}/")
     return kind if kind in {"search", "social"} else "referral"
+
+
+# ---------------------------------------------------------------------------
+# Our own posts: visits by campaign tag, and whole weeks by where they came from
+# ---------------------------------------------------------------------------
+
+POST_CAMPAIGN = "smm-"  # the content plan's links: utm_campaign=smm-<post code>
+
+# One row per visit that STARTED in the window, described by its first page. The
+# extra day before it keeps a visit that crossed midnight from starting twice.
+_FIRST_PAGES = """
+    SELECT (ts AT TIME ZONE 'Asia/Tashkent')::date AS day, referrer, utm_source, utm_medium, utm_campaign
+    FROM (
+        SELECT DISTINCT ON (visitor_id, session_id) ts, referrer, utm_source, utm_medium, utm_campaign
+        FROM ev WHERE ts >= %(since)s - INTERVAL '1 day' AND ts < %(until)s AND event = 'pageview'
+        ORDER BY visitor_id, session_id, ts, id
+    ) visit WHERE ts >= %(since)s
+"""
+
+
+def _midnight(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, tzinfo=TASHKENT).astimezone(timezone.utc)
+
+
+def campaign_visits(prefix: str, since: date) -> Optional[dict[str, dict[str, int]]]:
+    """{campaign: {Tashkent day: visits}} for tags starting with ``prefix``; None if not measured."""
+    if not _available():
+        return None
+    with _conn() as conn:
+        _scope(conn)
+        rows = conn.execute(
+            f"SELECT utm_campaign, day, COUNT(*) AS visits FROM ({_FIRST_PAGES}) first_page "  # noqa: S608 - constant
+            "WHERE starts_with(utm_campaign, %(prefix)s) GROUP BY 1, 2",
+            {"since": _midnight(since), "until": datetime.now(timezone.utc), "prefix": prefix},
+        ).fetchall()
+    found: dict[str, dict[str, int]] = {}
+    for row in rows:
+        found.setdefault(row["utm_campaign"], {})[str(row["day"])] = int(row["visits"])
+    return found
+
+
+def _post_source(host: str, source: str | None, medium: str | None) -> str:
+    """The channel, with adverts apart first and the two Meta networks told apart."""
+    if (medium or "").strip().lower() in _PAID_MEDIUMS:
+        return "ads"
+    channel = channel_for(host, source, medium)
+    if channel != "social":
+        return channel
+    name = (source or "").strip().lower() or host
+    if name == "ig" or "instagram" in name:
+        return "instagram"
+    return "facebook" if name in {"fb", "fb.com"} or "facebook" in name else "social"
+
+
+def week_traffic(weeks: list[date]) -> dict[date, Optional[dict[str, Any]]]:
+    """Visits by source and the average daily audience of each week in ``weeks``.
+
+    A week is named by its first day. One without a single recorded event is
+    None, not zero: the counter was not there. ``days`` says how many of its days
+    were recorded, and the average is over those, as in ``overview``.
+    """
+    if not _available() or not weeks:
+        return {start: None for start in weeks}
+    window = {"since": _midnight(min(weeks)), "until": _midnight(max(weeks) + timedelta(days=7)),
+              "own": POST_CAMPAIGN}
+    with _conn() as conn:
+        _scope(conn)
+        people = conn.execute(
+            "SELECT (ts AT TIME ZONE 'Asia/Tashkent')::date AS day, COUNT(DISTINCT visitor_id) AS visitors "
+            "FROM ev WHERE ts >= %(since)s AND ts < %(until)s GROUP BY 1", window).fetchall()
+        visits = conn.execute(
+            f"""SELECT day, split_part(split_part(split_part(regexp_replace(lower(COALESCE(referrer, '')),
+                       '^[a-z][a-z0-9+.-]*://', ''), '/', 1), ':', 1), '?', 1) AS host,
+                       utm_source, utm_medium, COALESCE(starts_with(utm_campaign, %(own)s), FALSE) AS own, COUNT(*) AS visits
+                FROM ({_FIRST_PAGES}) first_page GROUP BY 1, 2, 3, 4, 5""", window).fetchall()  # noqa: S608 - constant
+    result: dict[date, Optional[dict[str, Any]]] = {}
+    for start in weeks:
+        end = start + timedelta(days=7)
+        daily = [int(row["visitors"]) for row in people if start <= row["day"] < end]
+        sources: dict[str, int] = {}
+        own = 0
+        for row in visits:
+            if start <= row["day"] < end:
+                name, count = _post_source(row["host"] or "", row["utm_source"], row["utm_medium"]), int(row["visits"])
+                sources[name] = sources.get(name, 0) + count
+                own += count if row["own"] else 0
+        result[start] = {"visits": sum(sources.values()), "sources": sources, "from_posts": own,
+                         "dau": round(sum(daily) / len(daily), 1), "days": len(daily)} if daily else None
+    return result
 
 
 def _rate(part: int, whole: int) -> Optional[float]:

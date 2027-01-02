@@ -54,6 +54,9 @@ TIMEOUT = int(os.getenv("OPENINFO_TIMEOUT", "30"))
 BLOCK_STREAK = max(1, int(os.getenv("OPENINFO_BLOCK_STREAK", "3")))
 COOLDOWN_SECONDS = max(60, int(os.getenv("OPENINFO_COOLDOWN_MIN", "60")) * 60)
 BLOCK_STATUSES = (403, 429)
+# Openinfo's keyed service. There 401/403 is a verdict on our key, not a block
+# of this server, so it says nothing about the keyless host the collectors use.
+KEYED_HOST = "reports-api-v2.openinfo.uz"
 
 log = logging.getLogger(__name__)
 
@@ -144,7 +147,9 @@ def _record(status: int | None, url: str, tries: int = 1) -> None:
     with _STATE_LOCK:
         _run_count += tries
         _unflushed[_endpoint(url)] += tries
-        if status in BLOCK_STATUSES:
+        if status in (401, 403) and urlsplit(url).hostname == KEYED_HOST:
+            pass  # neither counts towards the pause nor clears another host's refusals
+        elif status in BLOCK_STATUSES:
             _block_streak += 1
             if _block_streak >= BLOCK_STREAK:
                 _block_streak = 0
