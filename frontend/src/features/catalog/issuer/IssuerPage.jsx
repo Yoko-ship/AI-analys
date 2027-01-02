@@ -237,7 +237,10 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
       base: entry.of == null ? null : compare.years[entry.of]?.at[co?.ticker] || {} };
   }, [compare, sel, co?.ticker, cmp.prices]);
 
-  const aiReport = useScreenData(co && tab === 'SUM' && co.kind !== 'bank' ? `/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=nsbu&scope=separate&lang=${lang()}` : null, { ticker, func: 'SUM', form: 'NSBU' });
+  // «Анализ» is written in Russian; the other languages keep the report's conclusion.
+  const inRussian = lang() === 'ru', wantsReport = co && tab === 'SUM' && co.kind !== 'bank' && !inRussian;
+  const analysis = useServerRead(co && tab === 'SUM' && inRussian ? issuerUrl(ticker, 'analysis', { ccy: shownCcy }) : null, { ticker, func: 'SUM' });
+  const aiReport = useScreenData(wantsReport ? `/api/v1/issuers/${encodeURIComponent(ticker)}/ai-report?standard=nsbu&scope=separate&lang=${lang()}` : null, { ticker, func: 'SUM', form: 'NSBU' });
   const divState = useScreenData(co && (tab === 'DVD' || tab === 'FV') ? issuerUrl(ticker, 'dividends') : null, { ticker, func: 'DVD', form: 'NSBU' });
   const news = useScreenData(co && tab === 'CN' ? newsUrl(ticker) : null, { ticker, func: 'CN', form: 'NSBU' });
   // Every read below waits for the page to be known as industrial or bank:
@@ -246,7 +249,8 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
 
   const { read } = useCatalogRequests();
   const comparison = issuerUrl(ticker, 'compare', { ccy: shownCcy }), pricedComparison = issuerUrl(ticker, 'compare', { ccy: shownCcy, market: 'true' });
-  const waits = [[needPeers || needCoef, cmp.data || cmp.error], [tab === 'SUM' && co?.kind !== 'bank', aiReport.data || aiReport.error],
+  const waits = [[needPeers || needCoef, cmp.data || cmp.error], [wantsReport, aiReport.data || aiReport.error],
+    [tab === 'SUM' && inRussian, analysis.data || analysis.error],
     [tab === 'DVD' || tab === 'FV', divState.data || divState.error], [tab === 'CN', news.data || news.error], [tab === 'FV', valuation && !valuation.loading]];
   useReadAhead([issuerUrl(ticker, 'dividends'), newsUrl(ticker), comparison], hasData && !view.loading && waits.every(([asked, came]) => !asked || !!came));
   /** The reader is heading for a tab: ask for what it needs before the click lands. */
@@ -273,7 +277,7 @@ export function IssuerPage({ ticker, companies = [], func, onFunc, onOpenIssuer,
   const years = co ? availYears(co) : [];
   const ctx = co && { co, kind: co.kind, grid, sel, years, choosePeriod, unit, ccy: shownCcy, U, UC: unitText(unit, shownCcy), f: v => money(v, unit), ui, setUi, peers, coef: compare?.coef || null, latest: compare?.years?.[compare.live]?.at[ticker] || null,
     peerState: { error: !!cmp.error, retry: cmp.retry }, registry: registry.data?.rows || null, registryState: { error: !!registry.error, retry: registry.retry }, names, sectorOf,
-    sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : badgeState.data ? 'ok' : 'loading',
+    sectorName: sectorLabel(lang(), sector), name, openIssuer, aiReport: aiReport.data?.status === 'unavailable' ? null : aiReport.data, aiReportError: aiReport.error, analysis, user, apiFetch, index, badge, badgeState: badgeState.error ? 'error' : badgeState.data ? 'ok' : 'loading',
     dividends: divState.data || null, dividendsState: divState.error ? 'error' : divState.data ? 'ok' : 'loading',
     isAdmin, quality: quality.data || null, qualityState: { error: !!quality.error, retry: quality.retry }, adminBadge: adminBadge.data || null,
     news, valuation, onAnalyze, reportsExtra, quarters, openTab: go, calcChecks: calcChecks.data || null, calcState: { error: !!calcChecks.error, retry: calcChecks.retry } };

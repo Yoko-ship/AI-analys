@@ -1,5 +1,6 @@
 /** «Обзор», «Прибыль и убыток» and «Баланс» of an industrial issuer. */
 import React from 'react';
+import { AnalysisText } from './AnalysisText.jsx';
 import { ChartCard, Sankey, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, Seg, ShareBar, StatementTable, Why, balanceDate, labelsFor, periodText } from './common.jsx';
 import { RatioCard } from './RatioCard.jsx';
@@ -11,7 +12,7 @@ const SEV = { high: ['высокий', 'var(--danger)'], medium: ['средни�
 const VC = { negative: 'var(--danger)', mixed: '#d6a35e', attention: '#d6a35e', positive: 'var(--success)' };
 const point = p => typeof p === 'string' ? p : p?.title || p?.text || p?.point || '';
 
-/** «Вывод» and «Риски» from the issuer's AI report (the latest filing). */
+/** «Вывод» and «Риски» from the issuer's AI report (the latest filing), where «Анализ» is not written yet: in Uzbek and English. */
 export function Conclusion({ ctx, shown }) {
   const r = ctx.aiReport;
   const auto = autoYear(ctx.co);
@@ -135,7 +136,7 @@ export function IndustryOverview({ ctx }) {
     </KpiTiles>
     {co.pl[p]?.withheld && <p className="smallnote" data-testid="kpi-withheld">{withheldText(co, p, ctx.unit, ctx.UC).join(' ')}</p>}
     <div className="charts carousel" key={`charts-${co.ticker}`}><RevenueChart ctx={ctx} /><BalanceChart ctx={ctx} /></div>
-    <Conclusion ctx={ctx} shown={p} />
+    {lang() === 'ru' ? <AnalysisText ctx={ctx} /> : <Conclusion ctx={ctx} shown={p} />}
     <Statements ctx={ctx} which="all" />
   </>;
 }

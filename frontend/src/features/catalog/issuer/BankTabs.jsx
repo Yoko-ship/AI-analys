@@ -1,5 +1,6 @@
 /** «Обзор», «Прибыль и убыток», «Баланс» and «Аналоги» of a bank. */
 import React from 'react';
+import { AnalysisText } from './AnalysisText.jsx';
 import { ChartCard, barsDrawing, linesDrawing } from './charts.jsx';
 import { Bridge, ExcelButton, DebtKpi, EpsKpi, FbNote, KpiTiles, LineKpi, MetricKpi, MissingYears, PastMarket, PeersPending, Seg, ShareBar, StatementTable, balanceDate, cbuDate, labelsFor, periodText } from './common.jsx';
 import { safeHref } from '../../../lib/safeHref.js';
@@ -39,6 +40,7 @@ export function BankOverview({ ctx }) {
         tips={np.map(j => ({ l: grid.short[j], rows: [[t('Чистая прибыль'), co.g('NP', j)]] }))}
         draw={barsDrawing({ labels: labelsFor(grid, np), cur: np.indexOf(i), unit: ctx.unit, series: [[t('Чистая прибыль'), '#52bd92', np.map(j => co.g('NP', j))]], describe: t('Чистая прибыль банка по годам') })} />
     </div>
+    {lang() === 'ru' && <AnalysisText ctx={ctx} />}
     {peers && peers.all.length < 2 ? <p className="smallnote" style={{ marginTop: 12 }}>{t('Сравнить с другими банками за {p} пока не с кем: у них нет этой отчётности.', { p: grid.short[peers.year] })}</p> : peers ? <>
       <div className="sw" style={{ marginTop: 12 }}>
         <div className="card" style={{ '--sc': 'var(--success)' }}><h4>{t('Сильнее других банков')}</h4>{S.filter(s => s.peer >= 70).slice(0, 4).map(s => <p key={s.k}><b>{t(metricName(true, s.k))}</b>{s.of != null && <> {inYear(grid, s.of)}</>} — {t('лучше, чем у {n} банков', { n: share(s.peer) })}</p>)}{!S.some(s => s.peer >= 70) && <p>{t('Явных преимуществ нет')}</p>}</div>

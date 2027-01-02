@@ -14,7 +14,8 @@ count of TSTD is not its charter capital's) and the leasing companies LSTA–LST
 with an exchange that files an enterprise's forms, EXCH, in a pack of their own, and so is the CBU table of
 the banks' assets (`_main_table`). Their answers are a file of their own,
 catalog_made_up_payloads.json, with the comparison of the latest period alone:
-no browser test opens another one. A line of either file is one answer, so a
+no browser test opens another one. «Анализ» of them all is in a third,
+catalog_analysis_payloads.json. A line of each file is one answer, so a
 change of one company is a change of its line. This test fails when the server's
 answer changes and the fixture was not rebuilt:
 
@@ -29,6 +30,7 @@ from unittest import mock
 FIXTURES = Path(__file__).parent / 'fixtures'
 OUT = FIXTURES / 'catalog_issuer_payloads.json'
 MADE_UP_OUT = FIXTURES / 'catalog_made_up_payloads.json'
+ANALYSIS_OUT = FIXTURES / 'catalog_analysis_payloads.json'
 TODAY = date(2026, 12, 19)
 # Companies of e2e/catalog-issuer.spec.js and its screener answer.
 MADE_UP_SECTORS = {**dict.fromkeys(('TSTA', 'TSTB', 'TSTC', 'TSTD'), 'manufacturing'), **dict.fromkeys(('LSTA', 'LSTB', 'LSTC', 'EXCH'), 'finance')}
@@ -126,7 +128,7 @@ def _rate(day):
 def build():
     from server import http
     from catalogue import snapshots, switches
-    from server.catalog import coefficients, filing_checks, issuer_lines, issuer_service as svc, issuer_twelve, issuer_view, peer_pack, usd_rates
+    from server.catalog import coefficients, compare_ready, filing_checks, issuer_lines, issuer_service as svc, issuer_twelve, issuer_view, peer_pack, usd_rates
     from server.metrics import base as unified, deductions
     from server.terminal import cbu
     stored = json.loads((FIXTURES / 'cbu_bank_tables.json').read_text(encoding='utf-8'))['tables']
@@ -169,6 +171,9 @@ def build():
              'previous': None if pq is None else {'value': pv, 'quality': pq}} for form, code, label, cv, cq, pv, pq in f['rows']]}
             for key, f in filings.items() if key.startswith(f'{ticker}_')]
 
+    def analysis(ticker, ccy='UZS'):
+        return compare_ready.written(ticker, ccy, json.loads(http._json_bytes(svc.compare(ticker))))
+
     bank_years = _past_years('HMKB', SHARES['HMKB'][0], {2025: (41.0, '2025-12-29'), 2024: (24.5, '2024-12-27')}, {2025: SHARES['HMKB'][0], 2024: SHARES['HMKB'][0]}, [])
     market = svc.market_map({**SCREENER, 'market_years': {'HMKB': bank_years}})
     made_market = svc.market_map({'rows': [_market_of(t, filing) for t, (filing, _) in made.items()], 'market_years': {'TSTA': _made_up_years(made['TSTA'][0])}})
@@ -192,11 +197,14 @@ def build():
                             'USD': {'CBSK': svc.quarters('CBSK', 'USD')}},
                'registry': {'ok': True, 'rows': svc.registry()},
                'dividends': {'ABKZ': svc.dividends('ABKZ', DIVIDENDS, market['ABKZ'], {'value': 17.13, 'period': '2026-10'}, today=TODAY)}}
+        analyses = {'UZS': {t: analysis(t) for t in REAL}, 'USD': {'ABKZ': analysis('ABKZ', 'USD')}}
         with mock.patch.object(peer_pack, 'build', lambda: made_pack):
             svc.clear()
             unified.clear()
             own = {'view': {'UZS': {t: svc.statement(t) for t in ('TSTA', 'TSTD', 'EXCH', 'LSTA')}, 'USD': {'TSTA': svc.statement('TSTA', 'USD')}},
                    'compare': {'UZS': {t: svc.compare(t, 'UZS', made_market, 'made up') for t in ('TSTA', 'TSTD', 'EXCH', 'LSTA')}, 'USD': {'TSTA': svc.compare('TSTA', 'USD', made_market, 'made up')}}}
+            analyses['UZS'] |= {t: analysis(t) for t in own['view']['UZS']}
+            analyses['USD'] |= {'TSTA': analysis('TSTA', 'USD')}
         for answers in own['compare'].values():
             for answer in answers.values():
                 last = max(answer['sel'])
@@ -204,7 +212,9 @@ def build():
                 answer['years'] = {y: answer['years'][y] for y in {answer['live'], answer['sel'][last]['year']}}
         svc.clear()
         unified.clear()
-    return {OUT: json.loads(json.dumps(http._json_safe(out))), MADE_UP_OUT: json.loads(json.dumps(http._json_safe(own)))}
+    from tests.test_catalog_issuer_text import written
+    analyses['cases'] = {t: written(t) for t in ('METQ', 'ORGS')}  # a year's interest that comes to nothing
+    return {OUT: json.loads(json.dumps(http._json_safe(out))), MADE_UP_OUT: json.loads(json.dumps(http._json_safe(own))), ANALYSIS_OUT: json.loads(json.dumps(analyses))}
 
 
 def written(payload) -> str:
@@ -252,7 +262,7 @@ def test_a_period_of_the_comparison_says_nothing_empty_and_no_noise_of_a_float()
 
     seen = 0
     for payload in build().values():
-        for ccy, answers in payload['compare'].items():
+        for ccy, answers in payload.get('compare', {}).items():
             for ticker, answer in answers.items():
                 for sel, entry in answer['sel'].items():
                     at = (ccy, ticker, sel)

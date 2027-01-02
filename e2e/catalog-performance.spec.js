@@ -63,6 +63,7 @@ test('switching tabs reads the figures and the peers once', async ({page}) => {
   expect(requests.filter(p => p.endsWith('/financials/columns')), 'the page computes nothing from raw statements').toHaveLength(0);
   // Statements only, then priced: each once, whether a tab, a hover or the quiet moment before asked first.
   expect(requests.filter(p => p.startsWith('/api/catalog/issuer/HMKB/compare')).sort()).toEqual(['/api/catalog/issuer/HMKB/compare', '/api/catalog/issuer/HMKB/compare?market']);
+  expect(requests.filter(p => p === '/api/catalog/issuer/HMKB/analysis'), 'the text is read once and kept between the tabs').toHaveLength(1);
   expect(requests.filter(p => p.endsWith('/ai-report')).length).toBeLessThanOrEqual(1);
   expect(requests.filter(p => p === '/api/catalog/status')).toHaveLength(1);
 });

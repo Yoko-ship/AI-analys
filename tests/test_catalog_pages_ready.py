@@ -312,3 +312,84 @@ def test_one_request_checks_the_figures_once(monkeypatch):
         read_cache.get_or_build(issuer, 'nsbu', None, 'separate', 'ru',
                                 lambda: ({'type': issuer_financials.classify_organization(issuer)}, True))
     assert len(checks) == 2, 'before, and again after: figures may change while a report is made'
+
+
+# -------------------------------------------------- «Анализ» made of it
+@pytest.fixture
+def analysed(compared, monkeypatch):
+    """The same two issuers, with every text written noted."""
+    import api
+    from fastapi.testclient import TestClient
+    from server.catalog import issuer_text
+    state, texts = compared[1], []
+    real = issuer_text.build
+    monkeypatch.setattr(issuer_text, 'build', lambda ticker, *a, **kw: texts.append(ticker) or real(ticker, *a, **kw))
+    monkeypatch.setattr(svc, 'quarters', lambda ticker, ccy='UZS': {'ok': True, 'supported': True, 'keys': [], 'lines': {}})
+    state['texts'] = texts
+    client = TestClient(api.app)
+    yield lambda ticker='HMKB', **asked: client.get(f'/api/catalog/issuer/{ticker}/analysis', params=asked), state
+
+
+def test_an_analysis_is_ready_before_its_first_reader(analysed):
+    from server.catalog import compare_ready
+    read, state = analysed
+    compare_ready.keep_texts_ready()
+    assert sorted(state['texts']) == ['ABKZ', 'HMKB'] and len(state['made']) == 2, 'from the comparison that is kept, not a second one'
+    state['reads'].clear()
+    for ticker in ('ABKZ', 'hmkb'):
+        answer = read(ticker)
+        assert answer.status_code == 200 and answer.json()['ticker'] == ticker.upper() and answer.json()['headline']
+        assert read(ticker).text == answer.text
+    assert len(state['texts']) == 2 and len(state['made']) == 2 and state['reads'] == [], 'a reader calculates nothing and reads no filing'
+
+
+def test_an_analysis_pass_is_limited_and_makes_nothing_twice(analysed):
+    from server.catalog import compare_ready
+    _, state = analysed
+    compare_ready.keep_texts_ready(budget_s=0)
+    assert state['texts'] == []
+    compare_ready.keep_texts_ready()
+    compare_ready.keep_texts_ready()
+    assert len(state['texts']) == 2
+    state['pe'] = 6
+    compare_ready.keep_texts_ready()
+    assert len(state['texts']) == 2, 'a price is not in the text'
+    state['figures'] = state['key'] = 'tuesday'
+    compare_ready.keep_texts_ready()
+    assert len(state['texts']) == 4
+
+
+def test_a_reader_keeps_the_analysis_while_a_filing_is_read_in_but_not_a_withdrawn_figure(analysed, monkeypatch):
+    import threading
+    import time
+    from server.catalog import issuer_text
+    read, state = analysed
+    assert read().status_code == 200
+    counted, hold = issuer_text.build, threading.Event()
+
+    def slow(*a, **kw):
+        hold.wait(5)
+        return {**counted(*a, **kw), 'headline': 'Новый отчёт.'}
+    monkeypatch.setattr(issuer_text, 'build', slow)
+    state['figures'] = state['key'] = 'tuesday'
+    assert read().json()['headline'] != 'Новый отчёт.', 'another filing keeps nobody waiting'
+    hold.set()
+    deadline = time.monotonic() + 5
+    while read().json()['headline'] != 'Новый отчёт.' and time.monotonic() < deadline:
+        time.sleep(.01)
+    monkeypatch.setattr(issuer_text, 'build', lambda *a, **kw: {**counted(*a, **kw), 'headline': 'Строка снята.'})
+    state['decision'] = 'withdrawn'
+    assert read().json()['headline'] == 'Строка снята.', 'a withdrawn figure is never served late'
+
+
+def test_an_unknown_issuer_or_currency_is_refused_as_by_its_neighbours(analysed, monkeypatch):
+    from server.catalog import usd_rates
+    read, _ = analysed
+    assert read(ccy='EUR').status_code == 422
+    monkeypatch.setattr(usd_rates, 'usd_rate', lambda day: 12500.)
+    assert read(ccy='USD').json()['ccy'] == 'USD'
+
+    def missing(*a, **kw):
+        raise svc.NotFiled('none')
+    monkeypatch.setattr(svc, '_compared', missing)
+    assert read('ABKZ').status_code == 404

@@ -8318,6 +8318,17 @@
     ]
   },
   {
+    "path": "/api/catalog/issuer/{ticker}/analysis",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_analysis",
+    "dependencies": [
+      "_require_reader",
+      "declare_freshness"
+    ]
+  },
+  {
     "path": "/api/catalog/issuer/{ticker}/compare",
     "methods": [
       "GET"
@@ -8356,6 +8367,17 @@
       "GET"
     ],
     "name": "api_catalog_issuer_quarters__v2",
+    "dependencies": [
+      "_require_reader",
+      "declare_freshness"
+    ]
+  },
+  {
+    "path": "/api/v2/catalog/issuer/{ticker}/analysis",
+    "methods": [
+      "GET"
+    ],
+    "name": "api_catalog_issuer_analysis__v2",
     "dependencies": [
       "_require_reader",
       "declare_freshness"

@@ -8,7 +8,7 @@ import {readDownload,readDownloadBytes} from './helpers/download.js';
 import {readWorkbook} from './helpers/xlsx.js';
 
 const recorded=name=>JSON.parse(readFileSync(new URL(`../tests/fixtures/${name}.json`,import.meta.url),'utf8'));
-const payloads=recorded('catalog_issuer_payloads');
+const payloads={...recorded('catalog_issuer_payloads'),analysis:recorded('catalog_analysis_payloads')};
 // The made-up companies of the same test stand beside the real ones.
 for(const [what,answers] of Object.entries(recorded('catalog_made_up_payloads')))for(const ccy in answers)Object.assign(payloads[what][ccy],answers[ccy]);
 const {DICT}=await import('../frontend/src/features/catalog/issuer/i18n-dict.js');
@@ -34,7 +34,7 @@ const sectorOf=t=>[...companies,...madeUp].find(c=>c.ticker===t).sector;
 const SHOWN_WHY=new Set(['balance_not_shown','balance_filings_differ','balance_filing_unsound']);
 const forReader=({dq,audit,auditIssuer,...view})=>({...view,why:dq.filter(c=>c.row==='have'||c.code==='close_shifted'||c.row==='bal'&&(c.lvl==='block'||SHOWN_WHY.has(c.code))
   ||c.code==='filing_sum'&&c.args.col==='current'&&view.pl?.[c.y]?.withheld?.some(x=>x.form===c.args.form&&x.line===c.args.line)).map(({row,y,code,args})=>({row,y,code,args}))});
-async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',theme='dark',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,told={status:'ok'},admin=true,calls={},rates=true,posts=[],audit=null,auditIssuer=null,view=null,msfo=null,warnings=false}={}){
+async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language='ru',theme='dark',badge={status:'warning',blocking:1,warnings:2},badgeWait=null,told={status:'ok'},admin=true,calls={},rates=true,posts=[],audit=null,auditIssuer=null,view=null,msfo=null,warnings=false,analysis=null}={}){
   await page.setViewportSize({width,height:width<700?844:1000});
   await page.addInitScript(([language,theme])=>{
     localStorage.setItem('uz_stock_analyzer_theme',theme);localStorage.setItem('uz_stock_analyzer_language',language);
@@ -49,11 +49,12 @@ async function setup(page,{width=1440,ticker='ABKZ',func='SUM',query='',language
     if(p==='/api/catalog/companies')return json({ok:true,companies:[...companies,...madeUp.filter(c=>c.ticker===ticker)]});
     if(p.startsWith('/api/catalog/index/')){const t=p.split('/').at(-1);return json({ok:true,ticker:t,company_name:[...companies,...madeUp].find(c=>c.ticker===t)?.company_name,sector:sectorOf(t),
       availability:{NSBU:{annual:[2025,2024,2023].map(year=>({year,quarter:0,published_at:`${year+1}-04-12`,excel_url:'https://openinfo.uz/reports/fixture.xlsx'})),quarter:[{year:2026,quarter:3,published_at:'2026-10-28',excel_url:'https://openinfo.uz/reports/q3.xlsx'}]},...(msfo&&{MSFO:msfo})}});}
-    const issuer=/^\/api\/catalog\/issuer\/([^/]+)\/(view|compare|quarters|dividends)$/.exec(p);
+    const issuer=/^\/api\/catalog\/issuer\/([^/]+)\/(view|compare|quarters|dividends|analysis)$/.exec(p);
     if(issuer){
       const [,t,what]=issuer,ccy=url.searchParams.get('ccy')||'UZS';
       if(what==='dividends')return json(payloads.dividends[t]||{...payloads.dividends.ABKZ,rows:[],last:null,total:0,paid:0,years:[]});
       if(ccy==='USD'&&!rates)return route.fulfill({status:503,json:{detail:'CBU dollar rates are unavailable'}});
+      if(what==='analysis'&&analysis){const body=await analysis(structuredClone(payloads.analysis[ccy]?.[t]),{ticker:t,ccy});return body?json(body):route.fulfill({status:500,json:{detail:'Issuer analysis is unavailable'}});}
       // An issuer recorded without quarterly filings gets what the server sends for one: no quarters.
       const kept=payloads[what][ccy]?.[t],body=kept||(what==='quarters'&&payloads.view[ccy]?.[t]?{ok:true,supported:true,ccy,unit:'million',kind:'industry',keys:[],lines:{},withdrawn:[],badBal:[]}:null);
       // A case the fixture's filings do not hold, laid on the real answer in the server's own shape.
@@ -319,10 +320,138 @@ test('statements, conclusion and dividends read as in the prototype',async({page
   await expect(issuer.locator('table[data-own-export] tbody tr').filter({hasText:'Расходы периода'})).toHaveCount(1);
   const tabs=issuer.getByRole('tablist',{name:'Разделы эмитента'});
   await tabs.getByRole('tab',{name:'Обзор',exact:true}).click();
-  // Without named control points the first risks are what to check in the next report.
-  await expect(issuer.getByText('Контрольные точки')).toBeVisible();
+  await expect(issuer.getByTestId('analysis')).toContainText('Ключевые факторы');
   await tabs.getByRole('tab',{name:'Дивиденды',exact:true}).click();
   await expect(issuer).toContainText('по данным ЦБ за октябрь 2026');
+});
+
+for(const language of ['uz','en'])test(`in ${language} the overview keeps the report's conclusion and asks for no Russian text`,async({page})=>{
+  const calls={},say=text=>DICT[text][language==='uz'?0:1];
+  await setup(page,{language,calls});
+  const issuer=page.getByTestId('issuer-page');
+  // Without named control points the first risks are what to check in the next report.
+  await expect(issuer.getByText(say('Контрольные точки'))).toBeVisible();
+  await expect(issuer.getByRole('heading',{name:say('Вывод'),exact:true})).toBeVisible();
+  await expect(issuer.getByTestId('analysis')).toHaveCount(0);
+  expect(calls['/api/catalog/issuer/ABKZ/analysis']||0).toBe(0);
+  await setup(page,{language,ticker:'HMKB',calls});
+  await expect(issuer.getByRole('heading',{name:say('Кредиты и депозиты'),exact:true})).toBeVisible();
+  await expect(issuer.getByTestId('analysis')).toHaveCount(0);
+  expect(calls['/api/catalog/issuer/HMKB/analysis']||0).toBe(0);
+});
+
+const textOf=page=>page.getByTestId('issuer-page').getByTestId('analysis');
+for(const [ticker,title,liquidity] of [['CBSK','О компании',null],['HMKB','О банке','Фондирование и ликвидность'],['UZAS','О компании',null],['LSTA','О компании','Ликвидность и структура долга']])
+test(`«Анализ» of ${ticker} stands in place of «Вывод» and «Риски»`,async({page})=>{
+  const calls={},answer=payloads.analysis.UZS[ticker];
+  await setup(page,{ticker,calls});
+  const text=textOf(page);
+  await expect(text.getByRole('heading',{level:3})).toHaveText(answer.headline);
+  await expect(text).toContainText('Анализ · отчёт за 9 месяцев 2026 · НСБУ');
+  for(const s of answer.sections)await expect(text.locator(`[data-section="${s.id}"] h4`)).toContainText(s.title);
+  if(liquidity)await expect(text.getByRole('heading',{name:liquidity})).toBeVisible();
+  await expect(text.getByRole('heading',{name:title})).toBeVisible();
+  await expect(text).toContainText('Это не кредитный рейтинг и не совет покупать или продавать.');
+  await expect(text.getByRole('link',{name:'Источник отчёта ↗'})).toHaveAttribute('href','https://openinfo.uz/reports/q3.xlsx');
+  const issuer=page.getByTestId('issuer-page');
+  for(const old of ['Вывод','Риски'])await expect(issuer.getByRole('heading',{name:old,exact:true})).toHaveCount(0);
+  if(ticker==='HMKB')expect((await text.boundingBox()).y,'between the charts and the place among banks').toBeLessThan((await issuer.getByText('Сравнить с другими банками').boundingBox()).y);
+  expect(calls[`/api/catalog/issuer/${ticker}/analysis`]).toBe(1);
+  expect(calls[`/api/v1/issuers/${ticker}/ai-report`]||0,'the old conclusion is not asked for').toBe(0);
+});
+
+const CARE='Осторожно со строкой «Чистая прибыль»: в отчёте указано 4,7 млрд сум, по его же строкам выходит 6,4 млрд сум. Эта сумма в анализе не используется.';
+for(const [width,theme] of [[1440,'dark'],[1440,'light'],[390,'light'],[390,'dark']])test(`«Читать с осторожностью» opens by pointer, key and tap at ${width}px, ${theme}`,async({page})=>{
+  await setup(page,{ticker:'CBSK',width,theme,analysis:a=>({...a,caution:CARE})});
+  const sign=textOf(page).getByRole('button',{name:/Читать с осторожностью/}),words=page.getByText(CARE,{exact:true});
+  await expect(words).toHaveCount(0);
+  await expect(sign,'the words under the pointer, as at every sign of the page').toHaveAttribute('title',CARE);
+  await sign.focus();await page.keyboard.press('Enter');await expect(words).toBeVisible();await page.keyboard.press('Escape');await expect(words).toHaveCount(0);
+  await sign.click();await expect(words).toBeVisible();
+  const box=await words.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width);
+});
+
+for(const ticker of ['CBSK','HMKB','UZAS','LSTA'])test(`the tables of «Анализ» of ${ticker} show every column on a phone`,async({page})=>{
+  await setup(page,{ticker,width:390});
+  const tables=textOf(page).locator('.an-table');
+  await expect(tables.first()).toBeVisible();
+  for(const [hidden,title] of await tables.evaluateAll(all=>all.map(x=>[x.scrollWidth-x.clientWidth,x.getAttribute('aria-label')])))expect(hidden,title).toBeLessThanOrEqual(0);
+});
+
+for(const width of [1440,390])for(const ticker of ['METQ','ORGS'])test(`interest of ${ticker} that comes to nothing gives no cover at ${width}px`,async({page})=>{
+  await setup(page,{ticker:'ABKZ',width,theme:'light',analysis:()=>payloads.analysis.cases[ticker]});
+  const text=textOf(page),table=text.locator('[data-section="quarters"] .an-table');
+  await expect(text.getByRole('heading',{level:3})).toHaveText(payloads.analysis.cases[ticker].headline);
+  await expect(text).not.toContainText(/окрытие процентов|роцентная нагрузка/);
+  await expect(text.getByRole('heading',{level:3})).not.toContainText('процент');
+  await expect(table.locator('tbody tr').last().locator('td').last()).toHaveText('—');
+  for(const cell of await table.locator('tbody td').allTextContents())expect(cell.length,cell).toBeLessThan(12);
+  expect(await table.evaluate(x=>x.scrollWidth-x.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a report without doubts has no warning',async({page})=>{
+  await setup(page,{ticker:'CBSK'});
+  await expect(textOf(page).getByRole('heading',{level:3})).toBeVisible();
+  await expect(textOf(page).getByText('Читать с осторожностью')).toHaveCount(0);
+});
+
+test('another year says its text is not ready and leads back to the latest report',async({page})=>{
+  await setup(page,{ticker:'CBSK'});
+  await expect(textOf(page)).toContainText('Ключевые факторы');
+  const years=page.getByTestId('issuer-page').getByRole('group',{name:'Год'});
+  await years.getByRole('button',{name:'2024',exact:true}).click();
+  await expect(textOf(page)).toContainText('Текст за 2024 ещё не готов.');
+  await expect(textOf(page)).not.toContainText('Ключевые факторы');
+  await textOf(page).getByRole('button',{name:'Открыть последний отчёт'}).click();
+  await expect(textOf(page)).toContainText('Ключевые факторы');
+  await expect(years.getByRole('button',{name:'9 мес. 2026'})).toHaveAttribute('aria-pressed','true');
+});
+
+test('a late text of the company before is never shown, and dollars change the amounts',async({page})=>{
+  let release;const held=new Promise(done=>{release=done;});
+  await setup(page,{ticker:'ABKZ',analysis:async(a,{ticker})=>{if(ticker==='ABKZ')await held;return a;}});
+  await expect(textOf(page)).toHaveCount(0);
+  await page.evaluate(()=>{history.pushState({},'','/catalog?t=CBSK&f=SUM');dispatchEvent(new PopStateEvent('popstate'));});
+  await expect(textOf(page).getByRole('heading',{level:3})).toHaveText(payloads.analysis.UZS.CBSK.headline);
+  const answered=page.waitForResponse('**/api/catalog/issuer/ABKZ/analysis**').catch(()=>null);
+  release();await answered;
+  await expect(textOf(page).getByRole('heading',{level:3})).toHaveText(payloads.analysis.UZS.CBSK.headline);
+  await page.evaluate(()=>{history.pushState({},'','/catalog?t=ABKZ&f=SUM');dispatchEvent(new PopStateEvent('popstate'));});
+  await expect(textOf(page)).toContainText('сум');
+  await page.getByTestId('issuer-page').getByRole('group',{name:'Валюта'}).getByRole('button',{name:'USD'}).click();
+  await expect(textOf(page)).toContainText('Темпы роста посчитаны в сумах.');
+  await expect(textOf(page).locator('[data-section="about"]')).toContainText('$');
+});
+
+test('a text that did not come is one quiet line with another try',async({page})=>{
+  let broken=true;
+  await setup(page,{ticker:'CBSK',analysis:a=>broken?null:a});
+  const issuer=page.getByTestId('issuer-page'),again=issuer.getByText('Анализ сейчас не загрузился.');
+  await expect(again).toBeVisible();
+  await expect(issuer.locator('table[data-own-export]')).toBeVisible();
+  broken=false;await again.getByRole('button',{name:'Повторить'}).click();
+  await expect(textOf(page)).toContainText('Ключевые факторы');
+});
+
+for(const [width,theme] of [[1440,'dark'],[1440,'light'],[390,'light'],[390,'dark']])test(`«Анализ» reads in ${width>700?'two even columns':'one column'} at ${width}px, ${theme}`,async({page})=>{
+  await setup(page,{ticker:'CBSK',width,theme});
+  const text=textOf(page);
+  await expect(text).toContainText('Ключевые факторы');
+  const parts=await text.locator('.an-cols > div').evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect(),last=el.lastElementChild.getBoundingClientRect();return {x:r.x,w:r.width,h:last.bottom-r.top,first:el.firstElementChild.dataset.section};}));
+  expect(parts).toHaveLength(2);
+  expect(parts[1].first,'the quarter opens the second column').toBe('quarter');
+  if(width>700){expect(parts[1].x).toBeGreaterThan(parts[0].x+parts[0].w);expect(Math.abs(parts[0].h-parts[1].h)).toBeLessThan(Math.max(parts[0].h,parts[1].h)*.35);}
+  else expect(parts[1].x).toBe(parts[0].x);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  // Every text stands out from its card: 4.5 to 1 and better.
+  const faint=await text.evaluate(el=>{
+    const paint=document.createElement('canvas').getContext('2d',{willReadFrequently:true}),rgb=c=>{paint.clearRect(0,0,1,1);paint.fillStyle=c;paint.fillRect(0,0,1,1);return [...paint.getImageData(0,0,1,1).data];};
+    const light=c=>c.slice(0,3).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;}).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
+    let under=el;while(under&&rgb(getComputedStyle(under).backgroundColor)[3]<250)under=under.parentElement;
+    const back=light(rgb(getComputedStyle(under||document.body).backgroundColor));
+    return [...el.querySelectorAll('p,li,h3,h4,th,td,b')].map(x=>{const front=light(rgb(getComputedStyle(x).color)),[a,b]=[front,back].sort((m,n)=>n-m);return [(a+.05)/(b+.05),x.textContent.slice(0,40)];}).filter(([ratio])=>ratio<4.5);
+  });
+  expect(faint).toEqual([]);
 });
 
 test('«Кварталы»: three-month columns, read once when asked and kept on every statement tab',async({page})=>{

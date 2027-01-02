@@ -1368,4 +1368,9 @@ export const DICT = {
   "Точки-кольца — за {y} год: и у компании, и у тех, с кем её сравнивают, потому что за 12 месяцев их не посчитать.": ["Halqa nuqtalar — {y}-yil uchun, kompaniyada ham, u solishtirilayotganlarda ham, chunki ularni 12 oy uchun hisoblab bo'lmaydi.", "Ring points are for {y}, both for the company and for those it is compared with, because they cannot be calculated for 12 months."],
   "Остальные точки — {d}.": ["Qolgan nuqtalar — {d}.", "The other points are {d}."],
   "Показатели прибыли здесь у всех за {y} год.": ["Bu yerda foyda ko'rsatkichlari hammada {y}-yil uchun.", "Profit figures here are for {y} for everyone."],
+  "Анализ": ["Tahlil", "Analysis"],
+  "⚠ Читать с осторожностью": ["⚠ Ehtiyotkorlik bilan o'qing", "⚠ Read with care"],
+  "Анализ сейчас не загрузился.": ["Tahlil hozir yuklanmadi.", "The analysis did not load just now."],
+  "Текст за {y} ещё не готов.": ["{y} uchun matn hali tayyor emas.", "The text for {y} is not ready yet."],
+  "Открыть последний отчёт": ["Oxirgi hisobotni ochish", "Open the latest report"],
 };

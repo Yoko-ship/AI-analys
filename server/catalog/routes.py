@@ -900,6 +900,15 @@ async def api_catalog_issuer_compare(ticker: str, request: Request, ccy: str = "
         return http._etag_bytes(request, await compare_ready.compare(ticker, ccy, market), max_age=300)
 
 
+@router.get("/api/catalog/issuer/{ticker}/analysis", dependencies=[Depends(http.fresh_for(300))])
+async def api_catalog_issuer_analysis(ticker: str, request: Request, ccy: str = "UZS") -> Response:
+    """«Анализ» of «Обзор»: a text on the latest report, written by rules from the page's own figures."""
+    from server.catalog import compare_ready
+    ccy = _issuer_ccy(ccy)
+    with _issuer_errors("analysis", ticker):
+        return http._etag_bytes(request, await compare_ready.analysis(ticker, ccy), max_age=300)
+
+
 @router.get("/api/catalog/issuer/{ticker}/calculation-checks", dependencies=[Depends(http.fresh_for(300))])
 async def api_catalog_issuer_calculation_checks(ticker: str) -> dict[str, Any]:
     """«Проверка расчётов» of the «Качество данных» tab, in the page's own words."""

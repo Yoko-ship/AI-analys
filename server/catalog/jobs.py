@@ -116,6 +116,7 @@ async def _catalog_warm_once() -> None:
     for name, read in (("figures", lambda: asyncio.to_thread(version.refresh)), ("multiples", multiples.prepare), ("news", news.prepare), ("bond list", bonds.prepare),
                        ("market table", market_table.aread), ("peer pack", peer_pack.abuild),
                        ("quality list", issuer_service.aregistry), ("peer comparisons", lambda: asyncio.to_thread(compare_ready.keep_ready)),
+                       ("issuer analyses", lambda: asyncio.to_thread(compare_ready.keep_texts_ready)),
                        ("comparison", comparison.prepare), ("chart badges", chart_events.prepare),
                        ("backtest histories", backtest.prepare),
                        ("short analyses", summaries.prepare),
