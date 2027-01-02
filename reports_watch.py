@@ -76,12 +76,20 @@ def _parse_pub(value: Any) -> datetime | None:
 def recent_filings(hours: int = 48, max_pages: int = 8, page_size: int = 100) -> list[dict[str, Any]]:
     """Filings published in the last ``hours``, newest first.
 
+    Read from openinfo's keyed service, which filters by publication date and also
+    lists audit opinions; the keyless feed below answers whenever that one cannot.
+
     The feed is global and ordered by publication, so paging stops at the first
     record older than the cutoff. ``max_pages`` is the backstop for a deadline day
     when hundreds land at once: hitting it is logged, because a silently truncated
     scan looks exactly like a quiet market.
     """
     cutoff = _now_local() - timedelta(hours=max(1, hours))
+    from collectors.openinfo import official
+    try:
+        return official.reports(cutoff)
+    except official.UNAVAILABLE as exc:
+        log.info("filing feed: keyed openinfo service not used (%s)", exc)
     out: list[dict[str, Any]] = []
     for page in range(1, max_pages + 1):
         payload = orc._getj(REPORTS_URL, {

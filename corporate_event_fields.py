@@ -82,6 +82,7 @@ for key,kind,ru,en,uz in [
 
 TABLES = {
  'facts_decisions_wording':words('Принятые решения','Adopted resolutions','Qabul qilingan qarorlar'),
+ 'factsprocurementvotingresults':words('Вопросы, вынесенные на голосование','Questions put to the vote','Ovozga qo‘yilgan masalalar'),
  'factscaseelection':words('Избрания в органы управления','Appointments','Boshqaruvga saylovlar'),
  'factsterminationpowers':words('Прекращения полномочий','Terminations of office','Vakolatlarning tugatilishi'),
  'factsinformationchanges':words('Изменения в подразделениях','Branch / office changes','Bo‘linmalardagi o‘zgarishlar'),
@@ -115,7 +116,7 @@ SCHEMAS = {
  40:('securities_type','securities_count_before','securities_count_after','total_issue_amount_before','total_issue_amount_after','description_changes'),
  41:('supervisory_board_proposal',),42:('overall_calculated_sum','overall_paid_sum','overall_paid_percent','overall_debt_sum'),
  43:('securities_amount','securities_percent'),44:('securities_amount','securities_percent'),45:('securities_type','reasons_for_buy','redemption_price'),
- 46:('facts_decisions_wording','subject_matter','transaction_amount'),
+ 46:('facts_decisions_wording','factsprocurementvotingresults','subject_matter','transaction_amount'),
 }
 EVENT_DATES = {1:'date_of_changes_registration',2:'date_of_changes_registration',3:'date_of_reorganization',4:'suspension_date',5:'date_termination',
  6:'date_transaction',7:'date_registration',8:'date_apply',9:'date_effective',10:'date_effective',11:'date_apply',12:'date_apply',13:'date_seizure',
@@ -164,6 +165,9 @@ NESTED_FIELDS = {
  'after_change_num':('count',words('Количество после изменения','Quantity after','Keyingi son')),
 }
 
+# A question is not a decision, so only the filing that discloses nothing else shows it.
+TABLE_FIELDS = {'factsprocurementvotingresults':{'question_name':('text',words('Вопрос','Question','Masala'))}}
+
 
 def table_percent(value, table, field_name, code):
     n=numeric(value)
@@ -179,7 +183,7 @@ def table_row_has_content(row, table, code):
         if isinstance(row.get('question_name'), str) and content(row['question_name']):
             return True
     return (any((content(row.get(name)) if unit=='text' else numeric(row.get(name))) is not None
-                for name,(unit,_) in NESTED_FIELDS.items())
+                for name,(unit,_) in TABLE_FIELDS.get(table,NESTED_FIELDS).items())
             or any(table_percent(row.get(name),table,name,code) is not None
                    for name in ('prosent','to_change_pro','after_change_pro')))
 
@@ -196,7 +200,7 @@ def extract(raw, code):
             if rows:out.append(dict(source_field=key,label=label,value=len(rows),unit='records'))
             # Only typed values from known source tables; no officer contacts.
             for index,row in rows[:8]:
-                for name,(unit,labels) in NESTED_FIELDS.items():
+                for name,(unit,labels) in TABLE_FIELDS.get(key,NESTED_FIELDS).items():
                     value=content(row.get(name)) if unit=='text' else numeric(row.get(name))
                     if value is not None:
                         out.append(dict(source_field=f'{key}.{index}.{name}',label=labels,value=value,unit=unit))

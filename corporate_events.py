@@ -108,6 +108,12 @@ def number(value):
         return None
 
 
+def public_fact_url(identifier):
+    """The disclosure a public identifier («f-06-15205») names, or None."""
+    m = re.fullmatch(r"f-(\d+)-(\d+)", str(identifier or ""))
+    return f"https://openinfo.uz/ru/facts/{int(m[1])}/{m[2]}" if m else None
+
+
 def from_fact(raw, *, source_url=None, tickers=None):
     try:
         code = int(raw.get("fact_number"))
@@ -264,11 +270,16 @@ def save_documents(documents, conn=None):
             if not document.get("source_url") or not day(document.get("published_at")):
                 continue
             clean = {k:v for k,v in document.items() if k != "revisions"}
-            payload = json.dumps(clean, ensure_ascii=False, sort_keys=True)
             row = conn.execute("SELECT document_json, revisions_json FROM corporate_event_documents WHERE source_url = ?", (clean["source_url"],)).fetchone()
+            if row and not clean.get("global_fact_id"):
+                # Openinfo's keyed service does not state this number; it is not a correction.
+                known = json.loads(row["document_json"]).get("global_fact_id")
+                if known:
+                    clean["global_fact_id"] = known
             if row and not clean.get("evidence_checked") and clean.get("confidence") != "confirmed" and json.loads(row["document_json"]).get("confidence") == "confirmed":
                 # A failed detail request is not a correction by the issuer.
                 continue
+            payload = json.dumps(clean, ensure_ascii=False, sort_keys=True)
             if row and row["document_json"] == payload:
                 continue
             revisions = json.loads(row["revisions_json"]) if row else []
@@ -332,7 +343,7 @@ def feed(start=None, end=None):
             fact_id=(parse_qs(parts.query).get("fact") or [None])[0]
             # The news record owns its source image; the disclosure ledger owns
             # the extracted facts. Join only by the exact document identifier.
-            existing=by_source.get(r["url"]) or by_fact.get(fact_id)
+            existing=by_source.get(r["url"]) or by_fact.get(fact_id) or by_source.get(public_fact_url(fact_id))
             if existing is not None:
                 if r.get("image_url"):
                     existing["image_url"]=r["image_url"]
@@ -448,13 +459,17 @@ def refresh_document(source):
     else:
         from collectors.news.facts import _fact_detail
         fact_id=(existing or {}).get("global_fact_id") or (parse_qs(parts.query).get("fact") or [None])[0]
-        if not fact_id or not str(fact_id).isdigit():
+        public=re.search(r"/facts/(\d+)/(\d+)/?$",public_fact_url(fact_id) or parts.path)
+        record={"fact_number":int(public[1]),"object_id":public[2]} if public else None
+        fact_id=fact_id if str(fact_id or "").isdigit() else None
+        if not fact_id and not record:
             raise ValueError("No stored source identifier")
-        detail=_fact_detail(fact_id,required=True)
+        detail=_fact_detail(fact_id,required=True,record=record)
         if not detail:
             raise RuntimeError("Source unavailable")
         document=from_fact(detail,source_url=source,tickers=tickers)
-        document["global_fact_id"]=str(fact_id)
+        if fact_id:
+            document["global_fact_id"]=str(fact_id)
         if not day(document.get("published_at")):
             document["published_at"]=(existing or raw).get("published_at")
     document["evidence_checked"] = True

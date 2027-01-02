@@ -240,10 +240,19 @@ def fetch_calendar(
     Unlike the dividend calendar this is deliberately a WINDOW, not the whole
     feed: the endpoint is ordered by publication date, so the crawl stops at
     the first page whose every row is older than the horizon.
+
+    openinfo's keyed service is asked first; this feed answers when it cannot.
     """
+    from collectors.openinfo import official
     from collectors.openinfo.transport import _json_get, _make_session
 
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=horizon_days)).strftime("%Y-%m-%d")
+    start = datetime.now(timezone.utc) - timedelta(days=horizon_days)
+    cutoff = start.strftime("%Y-%m-%d")
+    if session is None:
+        try:
+            return official.meeting_notices(start.replace(hour=0, minute=0, second=0))
+        except official.UNAVAILABLE as exc:
+            logger.info("meetings: keyed openinfo service not used (%s)", exc)
     client = session or _make_session()
     rows: list[dict[str, Any]] = []
     page = 1

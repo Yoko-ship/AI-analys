@@ -252,8 +252,29 @@ _FIGURE_FORMATTERS = {
 _FIGURE_MAX_FETCH = 8
 
 
-def _fact_detail(fact_id, *, required=False):
-    """Read filing fields; scheduled enrichment retains the actual source failure."""
+def _official_detail(object_id, **which):
+    """The same filing from openinfo's keyed service, or None when it cannot answer."""
+    from collectors.openinfo import official
+    try:
+        return official.fact_detail(object_id, **which)
+    except official.UNAVAILABLE as exc:
+        collectors_news_settings.logger.debug("keyed fact detail failed for %s: %s", object_id, exc)
+        return None
+
+
+def _fact_detail(fact_id, *, required=False, record=None):
+    """Read filing fields; scheduled enrichment retains the actual source failure.
+
+    The keyless service serves some types without a body (procurement decisions, №46)
+    and fails now and then; the keyed one then answers. ``record`` is the listing row,
+    which names the filing when the keyless answer cannot.
+    """
+    number, object_id = (record or {}).get("fact_number"), (record or {}).get("object_id")
+    if not fact_id:
+        found = _official_detail(object_id, number=number)
+        if required and not found:
+            raise ValueError(f"OpenInfo fact {number}/{object_id} has no detail body")
+        return found
     try:
         import openinfo_http
         from collectors.openinfo.settings import OPENINFO_API_BASE
@@ -263,11 +284,16 @@ def _fact_detail(fact_id, *, required=False):
         body = resp.json() or {}
         payload = body.get("fact") or []
     except Exception as exc:  # noqa: BLE001 — enrichment is never worth failing a run over
+        found = _official_detail(object_id, number=number) if number and object_id else None
+        if found:
+            return found
         if required:
             raise
         collectors_news_settings.logger.debug("fact detail failed for %s: %s", fact_id, exc)
         return None
     fact = payload[0] if isinstance(payload, list) and payload else payload
+    if not isinstance(fact, dict) or not fact:
+        fact = _official_detail(body.get("object_id") or object_id, number=number, type_id=body.get("type"))
     if required and (not isinstance(fact, dict) or not fact):
         raise ValueError(f"OpenInfo fact {fact_id} (type {body.get('type')}) has no detail body")
     return fact if isinstance(fact, dict) else None
@@ -303,7 +329,7 @@ def filing_evidence(records, tickers):
     import corporate_events
     documents, facts = [], []
     for index, record in enumerate(records):
-        detail = _fact_detail(record["id"]) if index < _FIGURE_MAX_FETCH else None
+        detail = _fact_detail(record["id"], record=record) if index < _FIGURE_MAX_FETCH else None
         raw = {**record, **(detail or {})}
         if detail:
             facts.append(detail)
@@ -311,7 +337,8 @@ def filing_evidence(records, tickers):
         # disclosure id. Keep the latter separately for provenance/deduplication.
         source = None if detail or record.get("object_id") else f"https://openinfo.uz/ru/organizations/{record['organization']}?fact={record['id']}"
         document = corporate_events.from_fact(raw, source_url=source, tickers=tickers)
-        document["global_fact_id"] = str(record["id"])
+        if record["id"]:
+            document["global_fact_id"] = str(record["id"])
         documents.append(document)
     formatter = _FIGURE_FORMATTERS.get(records[0].get("fact_number")) if records else None
     try:

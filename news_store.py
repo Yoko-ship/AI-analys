@@ -280,6 +280,33 @@ def decisions() -> int:
 
 
 @_changes_the_feed
+def _card_of_filing(conn, url: str, documents: list[dict[str, Any]]) -> str:
+    """The address of the card this Openinfo filing already has, else ``url``.
+
+    The keyless service numbers a filing one way and the keyed one, which stands in
+    during its outages, another; the card's address carries that number. Without
+    this the filing would get a second card when the first service comes back.
+    """
+    import corporate_events
+
+    base, _, number = url.partition("?fact=")
+    if not number or conn.execute("SELECT 1 FROM news WHERE url = ?", (url,)).fetchone():
+        return url
+    public = [re.search(r"/facts/(\d+)/(\d+)$", str(doc.get("source_url") or "")) for doc in documents]
+    if number.isdigit():
+        others = [f"f-{int(m[1]):02d}-{m[2]}" for m in public if m]
+    else:
+        corporate_events._schema(conn)
+        rows = [conn.execute("SELECT document_json FROM corporate_event_documents WHERE source_url = ?",
+                             (doc["source_url"],)).fetchone() for doc, m in zip(documents, public) if m]
+        others = [json.loads(row["document_json"]).get("global_fact_id") for row in rows if row]
+    for other in filter(None, others):
+        known = f"{base}?fact={other}"
+        if conn.execute("SELECT 1 FROM news WHERE url = ?", (known,)).fetchone():
+            return known
+    return url
+
+
 def upsert_news(items: list[dict[str, Any]]) -> int:
     """Insert/refresh news items with their NLP output and ticker links.
 
@@ -299,6 +326,8 @@ def upsert_news(items: list[dict[str, Any]]) -> int:
             if not _is_web_url(url):
                 logger.warning("news: skipping item with a non-web url %r", url[:120])
                 continue
+            if it.get("source_id") in disclosure_source_ids():
+                url = _card_of_filing(conn, url, it.get("disclosure_documents") or [])
             cur = conn.execute(
                 """
                 INSERT INTO news (url, source, source_id, lang, title, snippet, summary_ru,

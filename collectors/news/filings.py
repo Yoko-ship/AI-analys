@@ -11,6 +11,11 @@ import os
 _OPENINFO_ORG_URL = "https://openinfo.uz/ru/organizations/{org}?fact={fact_id}"
 
 
+# How far back the keyed service is read when the keyless list fails: a daily run
+# and a margin. Older filings were collected by the runs before it.
+_OUTAGE_DAYS = 2
+
+
 _FACT_TYPE_MAP = {
     32: "financial_report",   # начисление доходов по ценным бумагам
     42: "financial_report",   # дивиденды выплаченные
@@ -28,6 +33,25 @@ _FACT_TYPE_MAP = {
     14: "regulatory", 23: "regulatory", 24: "regulatory", 34: "regulatory",
     27: "regulatory", 28: "regulatory", 29: "regulatory", 30: "regulatory",
 }
+
+
+def _listed_by_keyed_service() -> list[dict[str, Any]]:
+    from datetime import datetime, timedelta, timezone
+    from collectors.openinfo import official
+    try:
+        since = datetime.now(timezone(timedelta(hours=5))) - timedelta(days=_OUTAGE_DAYS)
+        rows = official.fact_records(since)
+    except official.UNAVAILABLE as exc:
+        collectors_news_settings.logger.warning("openinfo facts: the keyed service cannot stand in: %s", exc)
+        return []
+    collectors_news_settings.logger.warning("openinfo facts: the usual list failed; %d filing(s) read from the "
+                                            "keyed service", len(rows))
+    return rows
+
+
+def _card_id(record: dict[str, Any]) -> Any:
+    """The filing's number in its card's address; the keyed service knows only type and number."""
+    return record.get("id") or f"f-{int(record.get('fact_number') or 0):02d}-{record.get('object_id')}"
 
 
 def fetch_openinfo(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
@@ -72,6 +96,8 @@ def fetch_openinfo(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
             batch = (resp.json() or {}).get("results") or []
         except Exception as exc:  # noqa: BLE001 — one bad page must not kill the run
             collectors_news_settings.logger.warning("openinfo facts page %d failed: %s", page, exc)
+            if page == 1:
+                raw = _listed_by_keyed_service()
             break
         raw.extend(batch)
         if len(batch) < page_size:
@@ -93,7 +119,7 @@ def fetch_openinfo(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
         if group is None:
             groups[key] = {
                 "org": org, "tickers": tickers, "count": 1,
-                "fact_id": rec.get("id"),
+                "fact_id": _card_id(rec),
                 # Every filing in the group, newest first: the enrichment sums the day's
                 # deals, and one anchor id could only ever describe one of them.
                 "fact_ids": [rec.get("id")],
@@ -111,7 +137,7 @@ def fetch_openinfo(source: dict[str, Any], limit: int) -> list[dict[str, Any]]:
             group["records"].append(rec)
             # keep the newest filing of the group as its anchor
             if pub > str(group["pub_date"]):
-                group["pub_date"], group["fact_id"] = pub, rec.get("id")
+                group["pub_date"], group["fact_id"] = pub, _card_id(rec)
 
     items: list[dict[str, Any]] = []
     for g in sorted(groups.values(), key=lambda x: str(x["pub_date"]), reverse=True)[:limit]:

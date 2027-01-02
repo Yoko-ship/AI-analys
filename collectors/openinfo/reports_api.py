@@ -5,7 +5,7 @@ attached per request, never to the shared session: that session also serves the
 keyless openinfo hosts and uzse.uz. Redirects are not followed, because requests
 strips ``Authorization`` on a change of host but not a custom header.
 
-No collector reads this service yet. ``check_key`` says whether openinfo accepts
+``official`` turns its answers into the collectors' shapes. ``check_key`` says whether openinfo accepts
 the key and which addresses the service describes; see docs/openinfo-api-key.md.
 """
 from __future__ import annotations
