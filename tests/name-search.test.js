@@ -67,11 +67,43 @@ test("a looser spelling does not bring in other companies", () => {
   for (const [query, tickers] of Object.entries(exact)) assert.deepEqual(found(query).sort(), tickers, query);
 });
 
-test("codes match only as written, and short or empty queries are not loosened", () => {
+// 02.01.2027: «АЛКБ» found nothing on the board while «ALKB» found both share classes.
+test("a ticker is found typed in Cyrillic, from its second letter on", () => {
+  const exact = {
+    АЛКБ: ["ALKB", "ALKBP"], алкб: ["ALKB", "ALKBP"], " Алкб ": ["ALKB", "ALKBP"], АЛКБП: ["ALKBP"], ХМКБ: ["HMKB", "HMKBP"], ҲМКБ: ["HMKB", "HMKBP"],
+    УЗМК: ["UZMK", "UZMKP"], КВТС: ["KVTS"], ИПТБ: ["IPTB", "IPTBP"], ЦБСК: ["CBSK"], СБСК: ["CBSK"],
+    // Both alphabets in one word: the letters that look alike are typed in either.
+    "АLКB": ["ALKB", "ALKBP"],
+  };
+  for (const [query, tickers] of Object.entries(exact)) assert.deepEqual(found(query).sort(), tickers, query);
+  assert.ok(found("ал").includes("ALKB"));
+});
+
+test("every ticker on the board is found in Cyrillic and brings in no other company", () => {
+  const letters = { ...PAIRS, c: "с", h: "х", q: "к", w: "в" };
+  const issuer = (ticker) => (ticker.length > 4 ? ticker.replace(/P$/, "") : ticker);
+  for (const ticker of Object.keys(BOARD)) {
+    const query = [...ticker.toLowerCase()].map((letter) => letters[letter] ?? letter).join("");
+    assert.ok(found(query).includes(ticker), `${query} must find ${ticker}`);
+    // Names are left out: «метк» is METQ by ticker and O'zMETKombinat by name, rightly both.
+    const byTicker = Object.keys(BOARD).filter((other) => matchesSecurity(query, [other], []));
+    assert.deepEqual(byTicker.filter((other) => issuer(other) !== issuer(ticker)), [], `${query} is ${ticker} alone`);
+  }
+});
+
+test("an ISIN is not read as a ticker: every one of them begins with UZ", () => {
+  assert.equal(matchesSecurity("уз", ["HMKB", "UZ7011340005"], ["Hamkorbank"]), false);
+  assert.equal(matchesSecurity("уз", ["UZTL", "UZ7011340005"], ["Hamkorbank"]), true);
+});
+
+test("a ticker in Cyrillic is read from its beginning, and short or empty queries are not loosened", () => {
   assert.deepEqual(found("uztl"), ["UZTL", "UZTLP"]);
   assert.deepEqual(found("UZ70HMKBP"), ["HMKBP"]);
   assert.deepEqual(found("озтл"), []);
   assert.deepEqual(found("ку"), []);
+  assert.deepEqual(found("лкб"), []);
+  assert.deepEqual(found("банк алкб"), []);
+  assert.equal(matchesSecurity("а", ["ALKB"], ["Boshqa"]), false);
   assert.equal(found("").length, Object.keys(BOARD).length);
   assert.deepEqual(found("—"), []);
   // Loose vowels must not be heard in the middle of a word: vARIANt is not Orion.

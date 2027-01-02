@@ -57,6 +57,12 @@ test("suggestions complete tickers first, by prefix and by company name", () => 
   assert.equal(byPrefix[0].value, "SQBN ");
   const byName = suggestCommands("агро", companies);
   assert.equal(byName[0].code, "AGBA");
+  // The reader types the ticker in Cyrillic: the suggestion carries the real one.
+  for (const [typed, code] of [["КВТС", "KVTS"], ["скбн", "SQBN"], ["узинп", "UZINP"]]) {
+    const [first] = suggestCommands(typed, companies);
+    assert.deepEqual([first?.code, first?.value], [code, `${code} `], typed);
+  }
+  assert.equal(suggestCommands("PL КВТС", companies)[0].value, "PL KVTS ");
 });
 
 test("after a ticker, suggestions are functions and keep what was typed", () => {

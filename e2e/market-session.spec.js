@@ -100,6 +100,28 @@ test('typing filters the table, and Escape first closes the suggestions, then cl
   await expect(hero(page)).toContainText('Ничего не найдено. Снимите фильтр отрасли или проверьте тикер.');
 });
 
+// 02.01.2027: «АЛКБ» said «Ничего не найдено» while ALKB was on the board.
+for (const width of [1440, 375]) test(`a ticker typed in Cyrillic is found at once at ${width}px`, async ({page}, info) => {
+  await page.setViewportSize({width, height:812});
+  await openBoard(page, ['change','volume'], null, refreshed, [...named,
+    traded('ALKBP', 1, 1, 9e8, {name:'Aloqabank', isin:'UZ7011030028', share_type:'preferred', is_preferred:true}),
+    traded('ALKB', 1, 1, 1e6, {name:'Aloqabank', isin:'UZ7011030002'})]);
+  await search(page).click();
+  await search(page).pressSequentially('АЛ');
+  await expect(options(page)).toHaveCount(2);
+  await search(page).pressSequentially('КБ');
+  // The very ticker first, though its preferred share is the busier one.
+  await expect(options(page)).toHaveCount(2);
+  await expect(options(page).nth(0)).toHaveAttribute('data-ticker', 'ALKB');
+  await expect(options(page).nth(1)).toHaveAttribute('data-ticker', 'ALKBP');
+  await expect.poll(async () => (await tickers(page).allTextContents()).sort()).toEqual(['ALKB', 'ALKBP']);
+  await page.screenshot({path:info.outputPath('cyrillic-ticker.png')});
+  if (width < 600) {
+    await search(page).press('Enter');
+    await expect(search(page)).toHaveValue('ALKB');
+  }
+});
+
 // Beside a table the same presses open the card at the side: market-card.spec.js.
 test('on a phone Enter and a click on a thread bring the security into view', async ({page}) => {
   await page.setViewportSize({width:375, height:812});

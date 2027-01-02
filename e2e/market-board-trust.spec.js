@@ -51,8 +51,10 @@ test("a company is found by its everyday and Cyrillic spelling", async ({ page }
     await search.fill(query);
     await expect(tickers(page), query).toHaveText(["UZTL"]);
   }
-  await search.fill("Хамкорбанк");
-  await expect(tickers(page)).toHaveText(["HMKB"]);
+  for (const query of ["Хамкорбанк", "ХМКБ", "хмкб"]) {
+    await search.fill(query);
+    await expect(tickers(page), query).toHaveText(["HMKB"]);
+  }
 });
 
 test("sorting by volume keeps the displayed session above older trades", async ({ page }) => {

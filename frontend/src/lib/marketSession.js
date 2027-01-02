@@ -5,6 +5,7 @@ import { roundedDisplayValue } from "./format.js";
 import { uzbekDay } from "./dayMonth.js";
 import { listingMatcher } from "./listingSearch.js";
 import { marketTone } from "./marketData.js";
+import { tickerInCyrillic } from "./nameSearch.js";
 import { marketRowDay, normalizeMarketDay } from "./valuation.js";
 
 /** Only securities with auction trades count: a row can also carry a newer day
@@ -74,10 +75,11 @@ export function suggestSecurities(query, rows, limit = 6) {
   const typed = String(query ?? "").trim().toLowerCase();
   if (!typed) return [];
   const found = listingMatcher(typed, rows.map((row) => ({ ticker: row.ticker, isin: row.isin, names: [row.name] })));
-  // The ticker itself first: Enter must not open ORFIP for a typed «orfi».
+  // The ticker itself first, in either alphabet: Enter must not open ORFIP for a typed «orfi».
   const begins = (row) => {
     const ticker = row.ticker.toLowerCase();
-    return ticker === typed ? 2 : Number(ticker.startsWith(typed));
+    if (!ticker.startsWith(typed) && !tickerInCyrillic(typed, ticker)) return 0;
+    return ticker.length === typed.length ? 2 : 1;
   };
   const turnover = (row) => (row.tradedToday && row.stockVolume > 0 ? row.stockVolume : 0);
   return rows.filter((row) => row.ticker && found(row.ticker))

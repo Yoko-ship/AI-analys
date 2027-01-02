@@ -81,11 +81,31 @@ function queryWords(text) {
   return (telling.length ? telling : words).map(readings);
 }
 
-/** Codes (ticker, ISIN) match only as written; names also match by sound, word by word. */
+// The Latin letters of a ticker that a reader may mean by a Cyrillic one: К in «КВТС»
+// is K, in «ЦБСК» too, and in «КЗСМ» it is the Q of QZSM.
+const TICKER_LETTERS = {
+  а: "a", б: "b", в: "vw", г: "g", ғ: "g", д: "d", е: "e", э: "e", ж: "j", з: "z", и: "i", й: "yi", ы: "yi",
+  к: "kcq", қ: "kcq", л: "l", м: "m", н: "n", о: "o", ў: "uo", п: "p", р: "r", с: "sc", т: "t", у: "u",
+  ф: "f", х: "hx", ҳ: "h", ц: "c",
+};
+// An ISIN stands among the codes too, and every one here begins with UZ.
+const ISIN = /^[a-z]{2}[a-z0-9]{9}\d$/;
+
+/** Whether the text is the ticker's beginning typed in Cyrillic: «АЛКБ» is ALKB, and ALKBP begins so. */
+export function tickerInCyrillic(query, ticker) {
+  const typed = [...String(query ?? "").trim().toLowerCase()], code = String(ticker ?? "").toLowerCase();
+  if (typed.length < 2 || typed.length > code.length || ISIN.test(code)) return false;
+  return typed.some((letter) => TICKER_LETTERS[letter])
+    && typed.every((letter, i) => (TICKER_LETTERS[letter] ?? letter).includes(code[i]));
+}
+
+/** Codes (ticker, ISIN) match as written, and a ticker also typed in Cyrillic, from its
+ * beginning; names match by sound too, word by word. */
 export function matchesSecurity(query, codes, names) {
   const typed = String(query ?? "").trim().toLowerCase();
   if (!typed) return true;
   if ([...codes, ...names].some((value) => String(value ?? "").toLowerCase().includes(typed))) return true;
+  if (codes.some((code) => tickerInCyrillic(typed, code))) return true;
   const wanted = queryWords(typed);
   if (!wanted.some((word) => word.strict[0].length >= SHORTEST)) return false;
   return names.some((name) => {

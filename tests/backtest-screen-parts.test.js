@@ -276,6 +276,9 @@ test("a ticker typed with the keyboard in the other alphabet is found, and only 
   assert.deepEqual(findSecurities(items, "рьли").items.map(({ ticker }) => ticker), ["HMKB"]);
   assert.deepEqual(findSecurities(items, "Хамкорбанк").items.map(({ ticker }) => ticker), ["HMKB"]);
   assert.deepEqual(findSecurities(items, "ъъъ").items, []);
+  // A ticker in Cyrillic ranks as a ticker: above a company whose name merely sounds so.
+  const named = [{ ticker: "AAAA", name: "Hmkb savdo" }, ...items];
+  for (const query of ["HMKB", "ХМКБ"]) assert.deepEqual(findSecurities(named, query).items.map(({ ticker }) => ticker), ["HMKB", "AAAA"], query);
 });
 
 test("a field with a name of its own says its range in short", () => {

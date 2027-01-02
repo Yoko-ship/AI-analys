@@ -126,6 +126,12 @@ describe("search suggestions", () => {
   it("put the very ticker that was typed above a busier one that begins with it", () => {
     assert.deepEqual(tickers(suggestSecurities("uztl", rows)), ["UZTL", "UZTLP"]);
   });
+  it("rank a ticker typed in Cyrillic as the same ticker in Latin", () => {
+    const aloqa = prepareMarketRows([
+      quote("BUSY", 1, 1, 9e9, { name: "Alkbus" }), quote("ALKBP", 1, 1, 9e6, { name: "Aloqabank" }), quote("ALKB", 1, 1, 5e6, { name: "Aloqabank" })]);
+    for (const query of ["ALKB", "АЛКБ", "алкб"]) assert.deepEqual(tickers(suggestSecurities(query, aloqa)), ["ALKB", "ALKBP", "BUSY"], query);
+    assert.deepEqual(tickers(suggestSecurities("алк", aloqa)), ["ALKBP", "ALKB", "BUSY"]);
+  });
   it("find by ISIN and by the spellings the table itself accepts", () => {
     assert.deepEqual(tickers(suggestSecurities("UZ7011340005", rows)), ["UZTL"]);
     assert.deepEqual(tickers(suggestSecurities("Хамкорбанк", rows)), ["HMKB"]);

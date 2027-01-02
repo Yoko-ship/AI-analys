@@ -1,5 +1,6 @@
 // The search for a security: by the ticker's beginning, the ticker, the name in any alphabet, the industry.
 import { listingMatcher } from "../../../lib/listingSearch.js";
+import { tickerInCyrillic } from "../../../lib/nameSearch.js";
 
 const APOSTROPHES = /['’‘`ʻʼ]/;
 const folded = (char) => (APOSTROPHES.test(char) ? "" : char.toLowerCase().replace("ё", "е"));
@@ -7,7 +8,7 @@ const fold = (text) => [...String(text || "")].map(folded).join("");
 
 function rank(item, query, sounds) {
   const ticker = fold(item.ticker);
-  if (ticker.startsWith(query)) return 0;
+  if (ticker.startsWith(query) || tickerInCyrillic(query, ticker)) return 0;
   if (ticker.includes(query)) return 1;
   if (fold(item.name).includes(query) || fold(item.fullName).includes(query) || sounds(item.ticker)) return 2;
   return fold(item.sector_label).includes(query) ? 3 : null;
