@@ -191,7 +191,7 @@ def sector_report(issuer, standard, period, scope, lang, *, persist=True, rule_o
         source["document_id"] = "filing:" + financial_analysis_sector_numbers.digest([issuer["id"], standard, snapshot.get("period"), source["url"]])[:24]
     if org == "commodity_exchange":
         snapshot["organization_type"] = "non_financial"
-    workbook = None
+    workbook, lines_read = None, False
     selected = snapshot.get("period")
     reports = financials.report_rows(issuer, standard) if scope == 'separate' else []
     doc = next((r for r in reports if r.get("period") == selected), {})
@@ -238,6 +238,7 @@ def sector_report(issuer, standard, period, scope, lang, *, persist=True, rule_o
                 if org in BANK_FORMS:
                     date_balance_comparison(issuer, snapshot, reports, org, catalog_opening, earlier, source_reader=source_reader)
                     _record_missing_key_lines(snapshot, lang, org)
+                    lines_read = True
             fill_from_earlier_filings(issuer, snapshot, reports, org, earlier, source_reader=source_reader)
             if org in BANK_FORMS:
                 _drop_unbalanced_opening(snapshot)
@@ -268,6 +269,8 @@ def sector_report(issuer, standard, period, scope, lang, *, persist=True, rule_o
                     "code": "SOURCE_MAPPING_FAILED", "severity": "blocking",
                     "message": financial_analysis_sector_language.tr(lang, "Данные найдены, но их пока не удалось подготовить для анализа.", "Ma’lumotlar topildi, ammo hozircha tahlil uchun tayyorlanmadi.", "The data was found but is not ready for analysis yet."),
                 })
+    if lay_checked_bank_lines(issuer, snapshot, standard, scope, org) and lines_read:
+        _record_missing_key_lines(snapshot, lang, org)
     if _has_comparative_unit_conflict(snapshot, workbook):
         snapshot["quality"]["data_quality"].append({
             "code": "COMPARATIVE_VALUES_UNIT_MISMATCH",
@@ -780,6 +783,48 @@ def _drop_missed_bank_lines(snapshot):
         for key in BANK_CORE_LINES:
             if financial_analysis_sector_numbers.decimal(values.get(key)) == 0:
                 values.pop(key, None)
+
+
+def lay_checked_bank_lines(issuer, snapshot, standard, scope, org):
+    """Lay a bank's balance lines as the catalogue has checked them over the
+    workbook's, so the text and the tables name one amount.
+
+    The workbook's last column is not always the balance: TNBN 2026Q3 files it
+    in two parts and UNVB 2026Q3 its assets in the other column. A day the
+    catalogue has no sound balance of keeps the workbook's reading, and so does
+    one whose total assets differ: a part is never set beside another whole.
+    Returns whether the report's own balance was laid.
+    """
+    if org != "bank" or standard != "nsbu" or scope != "separate" or not snapshot.get("period"):
+        return False
+    from server.metrics import bank_lines
+    period, sources = snapshot["period"], snapshot.get("comparison_sources") or {}
+    try:
+        checked = bank_lines.balances(issuer["ticker"], from_year=financials.period_key(period)[0] - 1)
+    except Exception:
+        logger.warning("Checked balance lines unavailable for %s %s", issuer.get("ticker"), period, exc_info=True)
+        return False
+    laid = set()
+    for target, day in (("current_values", financials.period_end(period)),
+                        ("opening_values", sources.get("opening_date", year_start_date(period)))):
+        values, lines = snapshot.get(target) or {}, checked.get(day)
+        if not lines or not _same_amount(values.get("total_assets"), lines["total_assets"]["value"]):
+            continue
+        reviewed = snapshot.get("reviewed_correction_fields") or () if target == "current_values" else ()
+        for field, line in lines.items():
+            if field == "total_assets" or field in reviewed:
+                continue
+            if line["value"] is None:
+                values.pop(field, None)
+            else:
+                values[field] = financial_analysis_sector_numbers.number(line["value"])
+            if target == "current_values":
+                snapshot.setdefault("field_sources", {})[field] = {
+                    "source_line_id": line["line"], "raw_current": None if line["value"] is None else str(values[field])}
+        laid.add(target)
+    if laid:
+        _drop_missed_bank_lines(snapshot)
+    return "current_values" in laid
 
 
 def map_special_lines(snapshot, workbook, org):

@@ -11,7 +11,7 @@ VERSION = "sector-analysis-3.0"  # 3.0: six-block text by «AI-анализ от
 CALCULATION_VERSION = "nsbu-core-2.5"  # 2.5: terminal bank/insurer ratios and high-risk verdict rule
 
 
-MAPPING_VERSION = "nsbu-lines-2.3"  # 2.3: bank loan book by components, signed provisions, dated comparison column
+MAPPING_VERSION = "nsbu-lines-2.4"  # 2.4: a bank's balance lines are the ones the catalogue has checked
 
 
 FINANCIAL_TYPES = {"bank", "microfinance_bank", "microfinance", "insurance", "investment_fund_ifrs_annual", "spv"}
